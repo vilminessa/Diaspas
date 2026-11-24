@@ -23,6 +23,10 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         Storage.init(applicationContext)
 
+        // Отладка WebView: chrome://inspect видит JS-консоль и ошибки.
+        // Только debug-сборка (BuildConfig.DEBUG) — в release выключено.
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
+
         webView = WebView(this)
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
