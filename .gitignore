@@ -19,3 +19,9 @@ dist/
 # Logs and local state
 *.log
 local_state.json
+
+# Android
+.gradle/
+local.properties
+/android/app/release/
+/android/app/src/main/assets/

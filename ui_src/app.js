@@ -25,6 +25,23 @@ window.diaspas = (() => {
 const $ = (sel) => document.querySelector(sel);
 const api = () => window.pywebview.api;
 
+/* ── платформа: Android (WebView + AndroidApi) vs десктоп (pywebview) ──
+ * На Android нативный мост отдаёт один invoke(method, argsJson); здесь
+ * он оборачивается в тот же window.pywebview.api, что и на десктопе -
+ * фронт работает без знания об отличиях. */
+const isAndroid = typeof window.AndroidApi !== "undefined";
+if (isAndroid) {
+  window.pywebview = {
+    api: new Proxy({}, {
+      get: (_t, method) => async (...args) => {
+        const raw = await window.AndroidApi.invoke(
+          String(method), JSON.stringify(args));
+        return JSON.parse(raw);
+      },
+    }),
+  };
+}
+
 /* ── состояние фронтенда ─────────────────────────────────────── */
 const S = {
   tab: "overview",
@@ -125,6 +142,34 @@ function switchTab(name) {
 function renderState(st) {
   S.state = st;
   const run = st.running;
+
+  // Android: обхода нет, состояние - это пробы. Не показываем
+  // «нет службы/папки» (это про Windows) и не предлагаем CTA «Скачать
+  // релиз» - вместо этого сводка проб и ссылка на вкладку.
+  if (st.platform === "android") {
+    $("#top-status").classList.add("hidden");
+    $(".kv-3").classList.add("hidden");
+    $("#btn-cta").classList.add("hidden");
+    $("#state-next").classList.add("hidden");
+    $("#state-dot").className = "big-dot unknown";
+    const rep = S.probes;
+    if (rep && typeof rep.count === "number") {
+      const cls = rep.state === "full" ? "ok"
+        : (rep.state === "none" ? "err" : "warn");
+      $("#state-dot").className = `big-dot ${cls}`;
+      $("#state-headline").textContent =
+        `Пробы: ${rep.count}/${rep.total}`;
+      $("#state-sub").textContent = "целевые сервисы — вкладка «Диагностика»";
+    } else {
+      $("#state-headline").textContent = "Диагностика Android";
+      $("#state-sub").textContent =
+        "откройте «Диагностика» и нажмите «Проверить всё»";
+    }
+    $("#v-service").textContent = "обход недоступен на Android";
+    renderTray(st);
+    return;
+  }
+
   // Четыре разных состояния вместо двух: «скачал релиз» ≠ «служба стоит».
   // Раньше отсутствие службы показывалось как «Установка не найдена»,
   // и после успешного скачивания экран выглядел сломанным.
@@ -1597,6 +1642,15 @@ document.addEventListener("DOMContentLoaded", () => {
     t.onclick = () => switchTab(t.dataset.tab));
   document.querySelectorAll("[data-goto]").forEach((b) =>
     b.onclick = () => switchTab(b.dataset.goto));
+
+  // Android: обхода/службы zapret нет - вкладки «Стратегии» и
+  // «Установка» (Windows-сущности) скрываем, а не показываем пустыми
+  if (isAndroid) {
+    document.querySelectorAll(
+      '.tab[data-tab="strategies"], .tab[data-tab="install"]')
+      .forEach((t) => t.classList.add("hidden"));
+    if (S.tab === "strategies" || S.tab === "install") switchTab("overview");
+  }
 
   // кнопки
   $("#btn-refresh").onclick = refreshState;
