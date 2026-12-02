@@ -167,6 +167,7 @@ function renderState(st) {
     }
     $("#v-service").textContent = "обход недоступен на Android";
     renderTray(st);
+    refreshAccess();   // сеть/прокси/фон могли измениться
     return;
   }
 
@@ -1287,6 +1288,106 @@ function renderProbes(report) {
   });
   $("#probe-table tbody").innerHTML = rows.length
     ? rows.join("") : "<tr><td colspan='5' class='muted'>нет данных</td></tr>";
+  // Android: индикаторы YT/DS/TG живут от последнего отчёта проб
+  if (isAndroid) renderAccess();
+}
+
+/* ── Android: доступ YT/DS/TG и автономность ───────────────────
+ * Пробы -> индикаторы сервисов; net_state/autonomy -> строка «Фон».
+ * Вызывается только на Android (isAndroid), на десктопе блок скрыт. */
+function renderAccess() {
+  const box = document.getElementById("access-chips");
+  if (!box) return;
+  const groups = (S.probes && S.probes.groups) || {};
+  const items = [["YouTube", "youtube"], ["Discord", "discord"],
+                 ["Telegram", "telegram"]];
+  box.innerHTML = items.map(([title, g]) => {
+    const r = groups[g];
+    if (!r) {
+      return `<span class="chip"><span class="dot"></span>` +
+        `${escapeHtml(title)}<span class="count">—</span></span>`;
+    }
+    const cls = r.state === "full" ? "ok"
+      : (r.state === "partial" ? "warn" : "err");
+    return chipHtml(cls, title, r.count, r.total);
+  }).join("");
+}
+
+async function refreshAccess() {
+  if (!isAndroid) return;
+  try {
+    const net = await api().net_state();
+    document.getElementById("v-net").textContent =
+      net && net.online ? (net.type || "есть") : "нет сети";
+  } catch (e) { /* мост ещё не отвечает */ }
+  try {
+    const aut = await api().autonomy_get();
+    if (aut && aut.ok) {
+      document.getElementById("aut-net").checked = !!aut.net_probe;
+      document.getElementById("aut-boot").checked = !!aut.boot;
+      document.getElementById("aut-tg").checked = !!aut.tg;
+      document.getElementById("v-bg").textContent =
+        aut.bg_last || (aut.boot ? "автозапуск включён" : "без автозапуска");
+    }
+  } catch (e) { /* ... */ }
+  try {
+    const c = await api().tg_check_conn();
+    document.getElementById("v-tgconn").textContent = !c || !c.ok ? "—"
+      : (c.how === "probe"
+        ? (c.connected ? "прокси отвечает" : "прокси не отвечает")
+        : (c.connected ? `подключено · соединений ${c.connections}`
+          : "не подключён"));
+  } catch (e) { /* ... */ }
+  renderAccess();
+}
+
+/* ── авто-TG: при открытии приложения, если секрет задан и прокси
+ * не отвечает - открыть диалог Telegram (кулдаун 6 ч, тихо) ─────── */
+async function autoTgMaybe() {
+  try {
+    const aut = await api().autonomy_get();
+    if (!aut || !aut.ok || !aut.tg) return;
+    const now = Math.floor(Date.now() / 1000);
+    if (now - (aut.tg_auto_last || 0) < 6 * 3600) return;
+    const st = await api().tg_state();
+    if (!st || !st.ok || !st.tg || !st.tg.link) return;   // секрета нет
+    if (st.tg.connected) return;                          // уже отвечает
+    await api().autonomy_set("tg_auto_last", now);
+    await api().tg_connect();
+  } catch (e) { /* молча: фон не должен падать */ }
+}
+
+function wireAutonomy() {
+  const save = async (key, val) => {
+    try {
+      const r = await api().autonomy_set(key, val);
+      if (!r || !r.ok) toast("Не сохранилось: " + ((r && r.error) || "?"), "err");
+    } catch (e) { toast("Ошибка: " + e, "err"); }
+  };
+  document.getElementById("aut-net").onchange =
+    (e) => save("net_probe", e.target.checked);
+  document.getElementById("aut-boot").onchange =
+    (e) => save("boot", e.target.checked);
+  document.getElementById("aut-tg").onchange =
+    (e) => save("tg", e.target.checked);
+  document.getElementById("btn-vpn-allow").onclick = async () => {
+    try {
+      const r = await api().vpn_prepare();
+      if (r && r.ok) {
+        toast(r.needed ? "подтвердите диалог системы" : "VPN уже разрешён", "ok");
+      } else {
+        toast("VPN: " + ((r && r.error) || "не удалось"), "err");
+      }
+    } catch (e) { toast("VPN: " + e, "err"); }
+    refreshAccess();
+  };
+  document.getElementById("btn-autostart").onclick = async () => {
+    try {
+      const r = await api().autostart_open();
+      if (!r || !r.ok) toast("Настройки: " + ((r && r.error) || "не открылись"), "err");
+    } catch (e) { toast("Ошибка: " + e, "err"); }
+  };
+  document.getElementById("btn-access-refresh").onclick = () => refreshAccess();
 }
 
 async function runProbes() {
@@ -1650,6 +1751,25 @@ document.addEventListener("DOMContentLoaded", () => {
       '.tab[data-tab="strategies"], .tab[data-tab="install"]')
       .forEach((t) => t.classList.add("hidden"));
     if (S.tab === "strategies" || S.tab === "install") switchTab("overview");
+    // кнопки/карточки, ведущие на эти вкладки и в Windows-сущности
+    document.querySelectorAll('[data-goto="strategies"]')
+      .forEach((b) => b.classList.add("hidden"));
+    const pc = document.getElementById("presets-card");
+    if (pc) pc.classList.add("hidden");   // пресетов нет, hover на таче не работает
+    // Telegram: только подключение, TgWsProxy (Windows exe) не существует
+    ["tg-btn-install", "tg-btn-check", "tg-btn-start", "tg-btn-stop",
+     "tg-btn-dir", "tg-btn-zapret", "tg-btn-dc", "tg-btn-autostart"]
+      .forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.add("hidden");
+      });
+    document.querySelectorAll(".tg-win").forEach((el) => el.classList.add("hidden"));
+    const ti = document.getElementById("tg-integration");
+    if (ti) ti.classList.add("hidden");
+    const tt = document.getElementById("tg-card-title");
+    if (tt) tt.textContent = "Telegram-прокси";
+    document.getElementById("android-access").classList.remove("hidden");
+    wireAutonomy();
   }
 
   // кнопки
@@ -1742,6 +1862,8 @@ async function init() {
     await refreshStrategies();
     await refreshHistory();
     await refreshUserGroups();
+    if (isAndroid) await refreshAccess();
+    if (isAndroid) setTimeout(autoTgMaybe, 1200);
     $("#statusbar-text").textContent = "готов";
     await warmupPrivileges();
     // Авто-режим при старте: проверка доступности и, если есть сбои,
@@ -1788,9 +1910,12 @@ async function init() {
     $("#tg-tag").textContent = tg.tag || "—";
     $("#tg-addr").textContent = tg.host + ":" + tg.port +
       (tg.link ? " · ссылка готова" : " · секрета нет");
-    // подключение: клиенты на порту (событие state каждые 5 с)
+    // подключение: клиенты на порту (событие state каждые 5 с);
+    // how=probe (Android 10+) - «отвечает» вместо «клиентов N»
     $("#tg-conn").textContent = !tg.installed ? "—"
-      : (tg.connected ? `да · клиентов ${tg.clients}` : "нет клиентов");
+      : (tg.how === "probe"
+        ? (tg.connected ? "прокси отвечает" : "прокси не отвечает")
+        : (tg.connected ? `да · клиентов ${tg.clients}` : "нет клиентов"));
     $("#tg-auto").textContent = tg.autostart ? "вкл" : "выкл";
     $("#tg-zlist").textContent = tg.zapret_list ? "добавлены" : "не добавлены";
     $("#tg-btn-autostart").textContent =

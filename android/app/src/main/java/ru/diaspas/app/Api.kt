@@ -1,6 +1,13 @@
 package ru.diaspas.app
 
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.net.VpnService
+import android.provider.Settings
 import android.webkit.JavascriptInterface
 import org.json.JSONArray
 import org.json.JSONObject
@@ -71,6 +78,14 @@ class AndroidApi(private val ctx: Context) {
                 args.optString(0), args.optString(1))
             "probe_groups_remove" -> probeGroupsRemove(args.optString(0))
 
+            // -- автономность: сеть, фон, VPN --------------------------------
+            "net_state" -> netState()
+            "autonomy_get" -> autonomyGet()
+            "autonomy_set" -> autonomySet(
+                args.optString(0), args.opt(1))
+            "vpn_prepare" -> vpnPrepare()
+            "autostart_open" -> autostartOpen()
+
             // -- Telegram ----------------------------------------------------
             "tg_state" -> JSONObject().put("ok", true).put("tg", tgState())
             "tg_connect" -> Tg.connectDialog(ctx)
@@ -98,16 +113,7 @@ class AndroidApi(private val ctx: Context) {
 
     private fun logFile() = java.io.File(Storage.filesDir(), "diaspas.log")
 
-    private fun log(line: String) {
-        val ts = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
-            .format(Date())
-        synchronized(this) {
-            try {
-                logFile().appendText("$ts [info] $line\n", Charsets.UTF_8)
-            } catch (_: Exception) {
-            }
-        }
-    }
+    private fun log(line: String) = Journal.log(line)
 
     private fun logTail(n: Int): JSONArray {
         val out = JSONArray()
@@ -181,6 +187,104 @@ class AndroidApi(private val ctx: Context) {
         return JSONObject().put("ok", true)
     }
 
+    // -- автономность -------------------------------------------------------
+
+    /** Тип текущей сети: {ok, online, type}. Требует ACCESS_NETWORK_STATE. */
+    private fun netState(): JSONObject {
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE)
+            as ConnectivityManager
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        val online = caps != null &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        val type = when {
+            !online -> "нет"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "WiFi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ->
+                "мобильная"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ->
+                "Ethernet"
+            else -> "другая"
+        }
+        return JSONObject().put("ok", true)
+            .put("online", online).put("type", type)
+    }
+
+    /** Настройки автономности + последнее событие фона (bg_last). */
+    private fun autonomyGet(): JSONObject {
+        val s = Storage.readSettings()
+        return JSONObject().put("ok", true)
+            .put("net_probe", s.optBoolean("autonomy_net_probe", true))
+            .put("tg", s.optBoolean("autonomy_tg", true))
+            .put("boot", s.optBoolean("autonomy_boot", true))
+            .put("bg_last", s.optString("bg_last"))
+            .put("tg_auto_last", s.optLong("autonomy_tg_auto_last", 0L))
+    }
+
+    private fun autonomySet(key: String, value: Any?): JSONObject {
+        val field = when (key) {
+            "net_probe", "tg", "boot", "tg_auto_last" -> "autonomy_$key"
+            else -> return JSONObject().put("ok", false)
+                .put("error", "неизвестная настройка: $key")
+        }
+        Storage.edit { s -> s.put(field, value ?: JSONObject.NULL) }
+        // переключатель фоновых проб меняет расписание JobScheduler
+        if (key == "net_probe" || key == "boot") {
+            val s = Storage.readSettings()
+            val probesOn = s.optBoolean("autonomy_net_probe", true)
+            val bootOn = s.optBoolean("autonomy_boot", true)
+            if (probesOn) {
+                ProbeJobService.cancelPeriodic(ctx)   // пересобрать с persist
+                ProbeJobService.schedulePeriodic(ctx, persisted = bootOn)
+            } else {
+                ProbeJobService.cancelPeriodic(ctx)
+            }
+        }
+        return JSONObject().put("ok", true)
+    }
+
+    /**
+     * Разрешение на VPN: prepare() возвращает null (уже разрешено) или
+     * системный диалог согласия (один раз на установку).
+     */
+    private fun vpnPrepare(): JSONObject {
+        val intent = VpnService.prepare(ctx)
+            ?: return JSONObject().put("ok", true).put("needed", false)
+        return try {
+            ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            JSONObject().put("ok", true).put("needed", true)
+        } catch (e: Exception) {
+            JSONObject().put("ok", false)
+                .put("error", e.toString().take(120))
+        }
+    }
+
+    /**
+     * «Автозапуск»: на HyperOS/MIUI - экран автозапуска приложений,
+     * иначе - исключение оптимизации батареи, иначе - карточка приложения.
+     */
+    private fun autostartOpen(): JSONObject {
+        val pkg = "package:${ctx.packageName}"
+        val candidates = listOf(
+            Intent().setComponent(ComponentName(
+                "com.miui.securitycenter",
+                "com.miui.permcenter.autostart.AutoStartManagementActivity")),
+            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse(pkg)),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse(pkg)),
+        )
+        for (base in candidates) {
+            try {
+                ctx.startActivity(base.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return JSONObject().put("ok", true)
+            } catch (_: Exception) {
+                // следующий кандидат
+            }
+        }
+        return JSONObject().put("ok", false)
+            .put("error", "не удалось открыть настройки")
+    }
+
     // -- состояние (упрощённое: обхода на Android нет) -----------------------
 
     private fun state(): JSONObject {
@@ -220,14 +324,15 @@ class AndroidApi(private val ctx: Context) {
             put("tag", "android")
             put("running", connected.optBoolean("connected"))
             put("pids", JSONArray())
-            put("host", Tg.DEFAULT_HOST)
-            put("port", Tg.DEFAULT_PORT)
+            put("host", Tg.host())
+            put("port", Tg.port())
             put("link", Tg.buildLink() ?: JSONObject.NULL)
             put("autostart", false)
             put("zapret_list", false)
             put("config_found", Tg.hasSecret())
             put("connected", connected.optBoolean("connected"))
             put("clients", connected.optInt("connections"))
+            put("how", connected.optString("how"))   // proc | probe
             put("listening", connected.optBoolean("connected"))
             put("foreign", JSONArray())
         }

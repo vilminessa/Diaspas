@@ -69,7 +69,38 @@
       </div>
     </div>
 
-    <div class="card">
+    <!-- Android: доступ YT/DS/TG и автономность (на десктопе скрыто) -->
+    <div class="card hidden" id="android-access">
+      <div class="card-title row-between">
+        <span>Доступ и автономность</span>
+        <button id="btn-access-refresh" class="btn">Обновить</button>
+      </div>
+      <div id="access-chips" class="chips">—</div>
+      <dl class="kv">
+        <dt>Сеть</dt><dd id="v-net">—</dd>
+        <dt>Telegram-прокси</dt><dd id="v-tgconn">—</dd>
+        <dt>Фон</dt><dd id="v-bg">нет событий</dd>
+        <dt>Обход</dt><dd id="v-vpn">не настроен</dd>
+      </dl>
+      <div class="strategy-row">
+        <label class="check" title="Пробы при смене WiFi/мобильной сети">
+          <input type="checkbox" id="aut-net"> пробы при смене сети
+        </label>
+        <label class="check" title="Фоновые пробы переживают перезагрузку">
+          <input type="checkbox" id="aut-boot"> после перезагрузки
+        </label>
+        <label class="check" title="Напомнить о подключении Telegram при обрыве">
+          <input type="checkbox" id="aut-tg"> авто-TG
+        </label>
+      </div>
+      <div class="btn-row">
+        <button id="btn-vpn-allow" class="btn primary">Разрешить VPN</button>
+        <button id="btn-autostart" class="btn">Автозапуск</button>
+      </div>
+      <div id="access-note" class="note muted"></div>
+    </div>
+
+    <div class="card" id="presets-card">
       <div class="card-title">Пресеты</div>
       <div id="preset-grid" class="preset-grid"></div>
       <div id="preset-hint" class="note muted">Наведите на пресет — появится описание.</div>
@@ -320,7 +351,7 @@
       <div class="col">
         <div class="card">
           <div class="card-title row-between">
-            <span>TgWsProxy — локальный прокси Telegram</span>
+            <span id="tg-card-title">TgWsProxy — локальный прокси Telegram</span>
             <span id="tg-status" class="muted"></span>
           </div>
           <div class="hero">
@@ -334,8 +365,8 @@
             <dt>Версия</dt><dd id="tg-tag">—</dd>
             <dt>Адрес</dt><dd id="tg-addr">—</dd>
             <dt>Подключение</dt><dd id="tg-conn">—</dd>
-            <dt>Автозапуск</dt><dd id="tg-auto">—</dd>
-            <dt>Домены zapret</dt><dd id="tg-zlist">—</dd>
+            <dt class="tg-win">Автозапуск</dt><dd id="tg-auto" class="tg-win">—</dd>
+            <dt class="tg-win">Домены zapret</dt><dd id="tg-zlist" class="tg-win">—</dd>
           </dl>
           <div class="btn-row">
             <button id="tg-btn-install" class="btn">Установить/Обновить</button>
@@ -353,7 +384,7 @@
         </div>
       </div>
       <div class="col">
-        <div class="card">
+        <div class="card" id="tg-integration">
           <div class="card-title">Интеграция</div>
           <div class="note muted">MTProto-прокси из официальных релизов
             Flowseal/tg-ws-proxy: трафик Telegram уходит в DC по

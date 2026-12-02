@@ -6,6 +6,8 @@ import android.content.Intent
 import android.net.Uri
 import org.json.JSONObject
 import java.io.File
+import java.net.InetSocketAddress
+import java.net.Socket
 
 /**
  * Подключение Telegram к MTProto-прокси — порт минимальной части tgproxy.
@@ -61,13 +63,24 @@ object Tg {
     }
 
     /**
-     * Клиенты на порту прокси: парсинг /proc/net/tcp.
-     * Формат: "sl: local:port rem:port st ..." - адреса и порты в hex,
-     * st=01 ESTABLISHED. Порт ищем и в local, и в remote: клиент к
-     * прокси держит remote=порт.
+     * Клиенты на порту прокси.
+     *
+     * Путь 1: парсинг /proc/net/tcp (формат "sl: local:port rem:port st",
+     * адреса/порты в hex, st=01 ESTABLISHED). Работает на старых Android.
+     *
+     * Путь 2 (Android 10+/SELinux): untrusted_app не читает ни /proc/net,
+     * ни netlink sock_diag (ss тоже запрещён) - тогда проверяем доступность
+     * прокси прямым TCP-подключением: «прокси отвечает» (how=probe).
+     * Точное «клиентов N» появится, когда VPN (Этап 3) будет видеть трафик.
      */
     fun localClients(): JSONObject {
         val port = cfgPort()
+        procClients(port)?.let { return it }
+        return probeReachable()
+    }
+
+    /** /proc/net/tcp; null = нет доступа (Android 10+). */
+    private fun procClients(port: Int): JSONObject? {
         val portHex = "%04X".format(port)
         var established = 0
         try {
@@ -88,16 +101,38 @@ object Tg {
                 }
             }
         } catch (_: Exception) {
-            return JSONObject().put("ok", false)
-                .put("error", "нет доступа к /proc/net/tcp")
+            return null   // SELinux-запрет - штатный путь на Android 10+
         }
         return JSONObject().put("ok", true)
             .put("connected", established > 0)
             .put("connections", established)
+            .put("how", "proc")
+    }
+
+    /** Доступность прокси: короткий TCP-коннект к host:port. */
+    private fun probeReachable(): JSONObject {
+        return try {
+            Socket().use { s ->
+                s.connect(InetSocketAddress(cfgHost(), cfgPort()), 1500)
+                JSONObject().put("ok", true)
+                    .put("connected", true)
+                    .put("connections", 1)
+                    .put("how", "probe")
+            }
+        } catch (_: Exception) {
+            JSONObject().put("ok", true)
+                .put("connected", false)
+                .put("connections", 0)
+                .put("how", "probe")
+        }
     }
 
     /** Настройки прокси (для kv-строки «Адрес»). */
     fun addr(): String = "${cfgHost()}:${cfgPort()}"
+
+    fun host(): String = cfgHost()
+
+    fun port(): Int = cfgPort()
 
     fun hasSecret(): Boolean = cfgSecret().isNotEmpty()
 }
