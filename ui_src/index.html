@@ -122,6 +122,18 @@
         </label>
         <span id="strategy-note" class="note muted"></span>
       </div>
+
+      <!-- Режим YouTube WS: ядро zapret2 (2.0.0+) запускает отдельный
+           профиль GooglevideoWS для грузящихся медленно видео googlevideo.
+           Показывается только для установок с winws2.exe - в 1.x режима нет -->
+      <div class="strategy-row hidden" id="youtube-ws-row">
+        <label class="field">YouTube WS
+          <select id="youtube-ws-select"></select>
+        </label>
+        <span class="note muted">Профиль GooglevideoWS для загрузки видео
+          (googlevideo): грузит стабильнее ценой скорости. Переключение
+          пересоздаёт службу.</span>
+      </div>
     </div>
 
     <div class="card">

@@ -41,6 +41,18 @@ class BatParseError(ValueError):
     """Файл стратегии непригоден: нет winws.exe или остались переменные."""
 
 
+# 1.x зовёт winws.exe, 2.0.0+ - winws2.exe; имя берётся из текста стратегии.
+_EXE_NAMES = ("winws2.exe", "winws.exe")
+
+
+def _exe_in(line: str) -> str:
+    """Имя бинаря в строке запуска или "" (порядок важен: winws2 раньше)."""
+    for name in _EXE_NAMES:
+        if name in line:
+            return name
+    return ""
+
+
 def _split_tokens(line: str) -> list[str]:
     """Токенизация как у ``for %%i in (строка)``: разделители вне кавычек."""
     tokens: list[str] = []
@@ -70,6 +82,33 @@ def _split_tokens(line: str) -> list[str]:
     return tokens
 
 
+def _assemble_v2(lines: list[str]) -> str:
+    """Сборка аргументов как в service.bat 2.0.0 (блок разбора файла).
+
+    Отличия от 1.x: нет ни токенизации, ни mergeargs - строки идут как
+    есть, кавычки экранируются один раз в самом конце (``ARGS:"=\\"``),
+    а в начало пишется флаг ``--chdir``: относительные пути ``.\\`` и
+    ``..\\lists\\`` читаются от папки bin, куда winws2 делает chdir.
+    Пустые строки пропускает сам for /f, захват обрывается на первой
+    строке без ``^`` (её включая).
+    """
+    parts = ["--chdir"]
+    for line in lines:
+        if not line.strip():
+            continue
+        if line.endswith("^"):
+            line = line[:-1]
+        if line.startswith(" "):
+            line = line[1:]
+        if line.endswith(" "):
+            line = line[:-1]
+        if line:
+            parts.append(line)
+    # пробел перед --chdir обязателен: стыкуется с «"путь\winws2.exe"»,
+    # у 1.x первый элемент аргументов уже начинается с пробела
+    return (" " + " ".join(parts)).replace('"', '\\"')
+
+
 def _quote_token(token: str, root: str) -> str:
     """Обработка токена в кавычках - ветки findstr/``@``/относительный путь."""
     inner = token[1:-1]
@@ -87,7 +126,14 @@ def parse_strategy(path: Path, game_filter_tcp: str = "1024-65535",
     Параметры ``game_filter_*`` повторяют переменные ``%GameFilterTCP%`` /
     ``%GameFilterUDP%``: значение ``12`` у service.bat означает «порты
     не включены» (фильтр выключен), ``1024-65535`` - полный диапазон.
+
+    В 2.0.0+ стратегии зовут ``winws2.exe`` и добавляют переменные ``%LUA%``,
+    ``%YoutubeWSOptions%``, ``%YoutubeWSProfile%``: все три подставляются
+    здесь, значения YouTube WS читает :mod:`core.youtube_ws` - иначе
+    BinaryPathName отличался бы от того, что записал бы service.bat.
     """
+    from . import youtube_ws
+
     path = Path(path)
     try:
         raw = path.read_text(encoding="utf-8", errors="replace")
@@ -95,12 +141,28 @@ def parse_strategy(path: Path, game_filter_tcp: str = "1024-65535",
         raise BatParseError(f"не удалось прочитать {path}: {exc}") from exc
 
     root = str(path.parent)
-    replacements = {
-        "%BIN%": root + "\\bin\\",
-        "%LISTS%": root + "\\lists\\",
+    # Ядро zapret2 (2.0.0+) service.bat собирает строку иначе: относительные
+    # пути от папки bin + флаг --chdir в начале; 1.x пишет абсолютные пути
+    # и токенизирует через for-набор с mergeargs.
+    v2 = _exe_in(raw) == "winws2.exe"
+    if v2:
+        replacements = {
+            "%BIN%": ".\\",
+            "%LISTS%": "..\\lists\\",
+            "%LUA%": "..\\lua\\",
+        }
+    else:
+        replacements = {
+            "%BIN%": root + "\\bin\\",
+            "%LISTS%": root + "\\lists\\",
+            "%LUA%": root + "\\lua\\",
+        }
+    replacements.update({
         "%GameFilterTCP%": game_filter_tcp,
         "%GameFilterUDP%": game_filter_udp,
-    }
+        "%YoutubeWSOptions%": youtube_ws.options(path.parent),
+        "%YoutubeWSProfile%": youtube_ws.profile(path.parent),
+    })
     for key, value in replacements.items():
         raw = raw.replace(key, value)
 
@@ -112,18 +174,32 @@ def parse_strategy(path: Path, game_filter_tcp: str = "1024-65535",
     capturing = False
     for line in lines:
         if not capturing:
-            if "winws.exe" in line:
+            exe = _exe_in(line)
+            if exe:
                 capturing = True
                 # как в service.bat: !line:*winws.exe"=! - отрезать всё до и
-                # включая winws.exe"
-                idx = line.find('winws.exe"')
-                captured.append(line[idx + len('winws.exe"'):] if idx >= 0
-                                else re.sub(r"^.*?winws\.exe", "", line, count=1))
+                # включая winws.exe" (в 2.0.0+ там winws2.exe")
+                cut = line.find(exe + '"')
+                captured.append(line[cut + len(exe) + 1:] if cut >= 0
+                                else re.sub(r"^.*?" + re.escape(exe), "", line,
+                                            count=1))
             continue
         captured.append(line)
 
     if not capturing:
-        raise BatParseError(f"в {path.name} не найден winws.exe")
+        raise BatParseError(f"в {path.name} не найден winws.exe/winws2.exe")
+
+    if v2:
+        # Захват обрывается на первой строке без ^ (её включая); пустые
+        # строки пропускает сам for /f - не берём и мы.
+        chain: list[str] = []
+        for line in captured:
+            if not line.strip():
+                continue
+            chain.append(line)
+            if not line.endswith("^"):
+                break
+        return _finish(_assemble_v2(chain), path)
 
     mergeargs = 0
     parts: list[str] = []
@@ -154,10 +230,15 @@ def parse_strategy(path: Path, game_filter_tcp: str = "1024-65535",
                 if token.lower() in _ARGS_WITH_VALUE:
                     mergeargs = 3
 
-    args = "".join(parts)
+    return _finish("".join(parts), path)
 
-    # service.bat прогоняет аргументы через call set - нераскрытые переменные
-    # там бы раскрылись, а для нас это сигнал ошибки разбора.
+
+def _finish(args: str, path: Path) -> str:
+    """Нераскрытые переменные и запрещённые символы - ошибка разбора.
+
+    service.bat прогоняет аргументы через call set: нераскрытые переменные
+    там бы раскрылись, а для нас это сигнал ошибки разбора.
+    """
     leftovers = re.findall(r"%[A-Za-z~][A-Za-z0-9_~]*%", args)
     if leftovers:
         raise BatParseError(
@@ -166,17 +247,26 @@ def parse_strategy(path: Path, game_filter_tcp: str = "1024-65535",
         if bad in args:
             raise BatParseError(
                 f"в {path.name} недопустимый символ {bad!r} в аргументах")
-
     return args
 
 
 def winws_command(zapret_root: Path, strategy: str,
                   game_filter_tcp: str = "1024-65535",
                   game_filter_udp: str = "1024-65535") -> str:
-    """Полная строка BinaryPathName: путь к winws.exe + аргументы."""
+    """Полная строка BinaryPathName: путь к бинарю обхода + аргументы.
+
+    Имя бинаря (``winws.exe`` в 1.x, ``winws2.exe`` в 2.0.0+) берётся из
+    текста самой стратегии: в 2.0.0 в bin лежит только winws2.exe, и путь
+    к winws.exe дал бы службу с «файл не найден» (1067).
+    """
     bat = Path(zapret_root) / strategy
     if not bat.is_file():
         raise BatParseError(f"нет файла стратегии {bat}")
     args = parse_strategy(bat, game_filter_tcp, game_filter_udp)
-    exe = Path(zapret_root) / "bin" / "winws.exe"
+    try:
+        text = bat.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        text = ""
+    name = _exe_in(text) or "winws.exe"
+    exe = Path(zapret_root) / "bin" / name
     return f'"{exe}"' + args

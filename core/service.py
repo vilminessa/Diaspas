@@ -478,7 +478,8 @@ def _winws_pid() -> int:
         if not k32.Process32FirstW(snap, ctypes.byref(entry)):
             return 0
         while True:
-            if entry.szExeFile.lower() == "winws.exe":
+            # 1.x зовёт winws.exe, 2.0.0+ (zapret2) - winws2.exe
+            if entry.szExeFile.lower() in ("winws.exe", "winws2.exe"):
                 return int(entry.th32ProcessID)
             if not k32.Process32NextW(snap, ctypes.byref(entry)):
                 return 0

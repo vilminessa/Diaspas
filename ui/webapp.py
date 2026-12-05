@@ -32,6 +32,7 @@ from dataclasses import replace
 from core import abtest, autoselect, autoswitch, history, installs, log as dlog, oplock, paths
 from core import presets as presets_mod
 from core import probes, release, service, strategies as strategies_mod, tgproxy, tray, win32
+from core import youtube_ws
 from i18n import tr
 from ui.bundle import INDEX_HTML
 
@@ -401,6 +402,10 @@ class App:
         current = presets_mod.current_strategy_file(root, st)
         preset_strategy = next(
             (p.strategy for p in presets if p.key == target), "")
+        # zapret 2.0.0+: режим YouTube WS (профиль GooglevideoWS). В 1.x
+        # переменных и файла режима нет - отдаём null, окно прячет селектор.
+        ws = ({"mode": youtube_ws.mode(root), "modes": list(youtube_ws.MODES)}
+              if youtube_ws.supported(root) else None)
         return {
             "ok": True,
             "layout": installs.detect_layout(root)["layout"] or "",
@@ -412,6 +417,7 @@ class App:
             # факт: подсвечиваем его, иначе кнопка «Применить» висит на
             # уже выбранном пункте и «текущее» выглядит врём
             "current_strategy": current or preset_strategy,
+            "youtube_ws": ws,
         }
 
     def set_preset_strategy(self, key: str, strategy: str) -> dict:
@@ -1009,6 +1015,39 @@ class App:
             return {"ok": False, "error": "режим не сохранён"}
         self.log("info", "режим смены стратегии: "
                          + ("авто" if value == strategies_mod.AUTO else "ручной"))
+        self.emitter.emit("state", self.state())
+        return {"ok": True, "mode": value}
+
+    def set_youtube_ws(self, mode: str) -> dict:
+        """Режим YouTube WS (zapret 2.0.0+): запись режима + пересоздание службы.
+
+        service.bat читает ``utils\\youtube_ws.enabled`` только при сборке
+        аргументов, поэтому без пересоздания службы выбор ничего не меняет -
+        апстрим тоже требует «restart the strategy or reinstall the service».
+        Ошибку пересоздания не глотаем: режим записан, но не применён.
+        """
+        if self.zapret_root is None:
+            return {"ok": False, "error": tr("err.no_dir")}
+        root = self.zapret_root
+        value = str(mode or "").strip().lower()
+        if not youtube_ws.supported(root):
+            return {"ok": False,
+                    "error": "режим YouTube WS есть только в zapret 2.0.0+"}
+        if value not in youtube_ws.MODES:
+            return {"ok": False, "error": f"неизвестный режим {value!r}"}
+        if not youtube_ws.set_mode(root, value):
+            return {"ok": False, "error": "utils\\youtube_ws.enabled не записан"}
+        self.log("info", f"YouTube WS: режим {value}")
+        st = service.state(log=self.log)
+        if st.installed:
+            current = presets_mod.current_strategy_file(root, st)
+            if current:
+                res = strategies_mod.apply(root, current, log=self.log)
+                if not res.get("ok"):
+                    self.emitter.emit("state", self.state())
+                    return {"ok": False, "mode": value,
+                            "error": "режим записан, но служба не пересоздана: "
+                                     + str(res.get("error") or "")}
         self.emitter.emit("state", self.state())
         return {"ok": True, "mode": value}
 

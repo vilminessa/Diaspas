@@ -486,6 +486,7 @@ async function refreshStrategies() {
 function renderStrategies(st) {
   const sel = $("#strategy-select");
   renderPresetSelect($("#strategy-preset"), st && st.target_preset);
+  renderYoutubeWs(st && st.youtube_ws);
   sel.innerHTML = "";
   if (!st || !st.ok || !st.items || !st.items.length) {
     const opt = document.createElement("option");
@@ -535,6 +536,51 @@ function renderPresetSelect(sel, target) {
 function strategyTargetKey() {
   const sel = $("#strategy-preset");
   return sel.value || (S.strategies && S.strategies.target_preset) || null;
+}
+
+/* ── YouTube WS (zapret 2.0.0+): профиль GooglevideoWS ───────────── */
+
+const WS_LABELS = {
+  disabled: "выключен",
+  "ws-fake": "fake — фейк + disorder",
+  "ws-disorder": "disorder (по умолчанию)",
+  "ws-disorder2": "disorder2",
+};
+
+function renderYoutubeWs(ws) {
+  const row = $("#youtube-ws-row");
+  const sel = $("#youtube-ws-select");
+  if (!row || !sel) return;
+  row.classList.toggle("hidden", !ws);
+  if (!ws) return;
+  sel.innerHTML = "";
+  (ws.modes || ["disabled", "ws-fake", "ws-disorder", "ws-disorder2"])
+    .forEach((mode) => {
+      const opt = document.createElement("option");
+      opt.value = mode;
+      opt.textContent = WS_LABELS[mode] || mode;
+      sel.appendChild(opt);
+    });
+  sel.value = ws.mode || "disabled";
+}
+
+/* Режим читается service.bat только при сборке аргументов, поэтому метод
+   сам пересоздаёт службу; при отказе селектор возвращаем к записанному -
+   иначе он показывал бы выбор, которого нет в службе. */
+async function changeYoutubeWs(ev) {
+  const sel = ev.target;
+  const mode = sel.value;
+  const res = await api().set_youtube_ws(mode).catch((e) => ({ ok: false, error: String(e) }));
+  if (!res || !res.ok) {
+    toast("YouTube WS: " + ((res && res.error) || "ошибка"), "err");
+    renderYoutubeWs(S.strategies && S.strategies.youtube_ws);
+    return;
+  }
+  if (S.strategies && S.strategies.youtube_ws) {
+    S.strategies.youtube_ws.mode = mode;
+  }
+  toast("YouTube WS: " + (WS_LABELS[mode] || mode), "ok");
+  await refreshStrategies();
 }
 
 function updateStrategyButtons() {
@@ -1574,6 +1620,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#strategy-preset").onchange = updateStrategyButtons;
   // авто-режим при запуске и трей
   $("#auto-strategy").onchange = toggleAutoMode;
+  $("#youtube-ws-select").onchange = changeYoutubeWs;
   $("#tray-enabled").onchange = (e) => setTray(e.target.checked);
   $("#btn-hide-window").onclick = hideWindow;
   // перенос связки «пресет + стратегия + списки»

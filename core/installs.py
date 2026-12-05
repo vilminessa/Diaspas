@@ -20,6 +20,7 @@ rollback - последняя возможность отката после о�
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import time
@@ -389,8 +390,37 @@ def set_keep(value: int) -> None:
 
 # -- layout установки ---------------------------------------------------------
 
-LAYOUT_FLOWSEAL = "flowseal"   # general*.bat + bin\winws.exe + lists\ (Flowseal)
+LAYOUT_FLOWSEAL = "flowseal"   # general*.bat + bin\winws(2).exe + lists\ (Flowseal)
 LAYOUT_WINWS = "winws"         # preset*.cmd + winws.exe рядом (bol-van win-bundle)
+
+# 1.x зовёт winws.exe, 2.0.0+ (ядро zapret2) - winws2.exe; в одной установке
+# их не бывает, порядок важен только для выживших файлов старой версии.
+_EXE_NAMES = ("winws2.exe", "winws.exe")
+
+
+def _exe_in_dir(directory: Path) -> str:
+    """Имя бинаря обхода в папке: winws2.exe (2.0.0+) или winws.exe (1.x)."""
+    for name in _EXE_NAMES:
+        if (directory / name).is_file():
+            return name
+    return ""
+
+
+def _exe_referenced(root: Path, strategies: list[str]) -> str:
+    """Имя бинаря, на которое ссылаются стратегии установки.
+
+    Для целостности: когда бинарь съел антивирус, восстанавливать надо
+    тот файл, которого ждёт именно эта версия (winws2.exe в 2.0.0+).
+    """
+    for name in strategies:
+        try:
+            text = (root / name).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for exe in _EXE_NAMES:
+            if exe in text:
+                return exe
+    return "winws.exe"
 
 
 def detect_layout(root: Path) -> dict:
@@ -431,18 +461,19 @@ def detect_layout(root: Path) -> dict:
 
     bat = collect("general*.bat")
     preset = collect("preset*.cmd")
-    winws_dir = next((d for d in dirs if (d / "winws.exe").is_file()), None)
+    winws_dir = next((d for d in dirs if _exe_in_dir(d)), None)
+    exe_name = _exe_in_dir(winws_dir) if winws_dir else ""
 
     if bat:
         return {"layout": LAYOUT_FLOWSEAL,
                 "strategies": [name for _, name in bat],
                 "winws_dir": winws_dir,
-                "winws": str(winws_dir / "winws.exe") if winws_dir else ""}
+                "winws": str(winws_dir / exe_name) if winws_dir else ""}
     if preset and winws_dir is not None:
         return {"layout": LAYOUT_WINWS,
                 "strategies": [name for _, name in preset],
                 "winws_dir": winws_dir,
-                "winws": str(winws_dir / "winws.exe")}
+                "winws": str(winws_dir / exe_name)}
     return {"layout": None, "strategies": [], "winws_dir": None, "winws": ""}
 
 
@@ -466,10 +497,21 @@ def integrity(root: Path) -> list[str]:
         missing.add("general*.bat|preset*.cmd")
         return sorted(missing)
     if not info["winws"]:
-        missing.add("BIN/winws.exe")
+        # имя берётся из текста стратегий: в 2.0.0 в bin лежит winws2.exe,
+        # и ремонт должен достать из архива именно его
+        missing.add("BIN/" + _exe_referenced(root, info["strategies"]))
 
     def add_ref(ref: str) -> None:
+        if "\\" not in ref and "/" not in ref:
+            # не путь, а значение --name ("Domain Quic" и т.п.): в 2.0.0
+            # имена профилей идут в кавычках и regex их видит
+            return
         p = Path(ref)
+        if not p.is_absolute():
+            # 2.0.0: относительные пути (.\\, ..\\lists\\) читаются от папки
+            # bin - туда winws2 делает chdir при --chdir
+            p = root / "bin" / p
+        p = Path(os.path.normpath(str(p)))
         if p.is_file():
             return
         # *-user.txt создаёт service.bat при запуске менеджера -
