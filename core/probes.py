@@ -36,6 +36,10 @@ PROBE_GROUPS: dict[str, tuple[tuple[str, str], ...]] = {
     "youtube": (
         ("web", "https://www.youtube.com/"),
         ("media", "https://redirector.googlevideo.com/videoplayback"),
+        # превью роликов и аватарки: карточка «всё ок» при неработающих
+        # превью врала - web отвечал, а ytimg блокировался DPI
+        ("thumb", "https://i.ytimg.com/"),
+        ("avatar", "https://yt3.ggpht.com/"),
     ),
     "ea": (
         ("accounts", "https://accounts.ea.com/"),
