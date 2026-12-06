@@ -35,7 +35,7 @@ from core import probes, release, service, strategies as strategies_mod, tgproxy
 from core import youtube_ws
 from core import diagnose as diagnose_mod
 from core import watchdog as watchdog_mod
-from i18n import tr
+from i18n import lang as i18n_lang, set_lang as i18n_set_lang, tr
 from ui.bundle import INDEX_HTML
 
 # Период фонового опроса службы: достаточно часто, чтобы смена стратегии
@@ -200,7 +200,14 @@ class App:
         if self.window is not None:
             _post_window_icon(self.window, self.log)
         return {"ok": True, "app": "Diaspas", "ui": "webview",
-                "label": version.label()}
+                "label": version.label(), "lang": i18n_lang()}
+
+    def set_lang(self, code: str) -> dict:
+        """Язык интерфейса (ru/en): сохранить в настройки, окно перечитает."""
+        if not i18n_set_lang(str(code or "")):
+            return {"ok": False, "error": f"неизвестный язык {code!r}"}
+        self.log("info", f"язык интерфейса: {i18n_lang()}")
+        return {"ok": True, "lang": i18n_lang()}
 
     def version(self) -> dict:
         """Версия сборки для статус-бара.
@@ -1807,6 +1814,7 @@ def run() -> int:
         return deco
 
     api.hello = guard(app.hello)
+    api.set_lang = guard(app.set_lang)
     api.version = guard(app.version)
     api.prepare_privileges = guard(app.prepare_privileges)
     api.register_task_now = op("регистрация задачи")(guard(app.register_task_now))

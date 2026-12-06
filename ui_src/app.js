@@ -25,6 +25,30 @@ window.diaspas = (() => {
 const $ = (sel) => document.querySelector(sel);
 const api = () => window.pywebview.api;
 
+/* ── язык окна (Этап D, волна 1) ───────────────────────────────────── */
+const I18N = window.__I18N || { ru: {}, en: {}, by_text: {} };
+
+function normI18n(s) {
+  // держать в паре с _norm в i18n.py: nbsp -> пробел, … -> ...,
+  // схлопнуть пробелы, убрать пробел перед многоточием
+  return String(s || "").replace(/\u00a0/g, " ").replace(/…/g, "...")
+    .replace(/\s+/g, " ").trim().replace(/ \.\.\./g, "...");
+}
+
+/* Статический текст окна переводится по словарю «русский текст -> en»:
+   текст сам себе ключ (как gettext msgid) - data-атрибуты в HTML не нужны.
+   Динамические строки (toasts, таблицы, журнал) идут через t() - волна 2. */
+function applyStaticLang(lang) {
+  if (lang !== "en") return;
+  const map = I18N.by_text || {};
+  document.querySelectorAll("body *").forEach((el) => {
+    if (el.tagName === "SCRIPT" || el.tagName === "STYLE") return;
+    if (el.children.length) return;         // только листья
+    const en = map[normI18n(el.textContent)];
+    if (en) el.textContent = en;
+  });
+}
+
 /* ── состояние фронтенда ─────────────────────────────────────── */
 const S = {
   tab: "overview",
@@ -1858,6 +1882,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // кнопки
   $("#btn-refresh").onclick = refreshState;
+  // язык: сохранить и перечитать окно (каталог вшит в бандл)
+  $("#lang-select").onchange = async (e) => {
+    try {
+      const res = await api().set_lang(e.target.value);
+      if (res && res.ok) location.reload();
+      else toast("Язык: " + ((res && res.error) || "не удалось"), "err");
+    } catch (err) {
+      toast("Язык: " + err, "err");
+    }
+  };
   $("#btn-cancel-op").onclick = cancelOperation;
   $("#btn-pick-dir").onclick = pickDir;
   $("#btn-install").onclick = installRelease;
@@ -1940,7 +1974,11 @@ async function init() {
   _inited = true;
   try {
     // доказательство живости моста: Python получит вызов и запишет в журнал
-    await api().hello();
+    const hello = await api().hello();
+    // язык - до первой отрисовки: статический текст окна переводится прогоном
+    const lang = (hello && hello.lang) || "ru";
+    applyStaticLang(lang);
+    $("#lang-select").value = lang;
     renderVersion(await api().version());
     // хвост журнала прошлого запуска + текущие строки
     const lines = await api().log_tail(400);

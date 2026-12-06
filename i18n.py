@@ -1,8 +1,13 @@
-"""Переводы Diaspas. Один язык на первый рел - русский.
+"""Переводы Diaspas: два языка (ru по умолчанию, en), один каталог.
 
-Ключи точечные (sheet.*.что), как в Synfronia: текст лежит в одном словаре,
-вызов - ``tr("key")``. Отсутствующий ключ возвращает сам ключ, чтобы падение
-перевода было видно в журнале, а не в молчании.
+Ключи точечные (sheet.*.что), как в Synfronia: текст лежит в словарях
+``RU``/``EN``, вызов - ``tr("key")``. Отсутствующий ключ возвращает сам
+ключ (и в RU, и в EN), чтобы падение перевода было видено, а не молчало.
+
+Окно получает каталог целиком через ``catalog()`` (его вшивает
+``tools/build_ui.py`` в ``window.__I18N``): статический текст переводится
+прогоном «русский текст -> en» (текст сам себе ключ, как gettext msgid),
+динамические строки идут через ``t()`` в JS - волна 2 (см. docs/DEV_PLAN).
 """
 
 from __future__ import annotations
@@ -114,15 +119,413 @@ RU: dict[str, str] = {
                 "диалогов Windows.\n\nПодтвердить?",
     "uac.done": "Готово: дальше операции без запросов прав",
     "uac.declined": "Отклонено: каждая операция будет спрашивать права заново",
+
+    # -- статический текст окна (Etап D, волна1: переводится прогоном по
+    #    тексту, см. catalog()["by_text"]) --------------------------------
+    "ui.tab.overview": "Обзор",
+    "ui.tab.strategies": "Стратегии",
+    "ui.tab.install": "Установка",
+    "ui.tab.diagnostics": "Диагностика",
+    "ui.tab.journal": "Журнал",
+    "ui.state.winws": "Процесс winws",
+    "ui.state.zapret_version": "Версия zapret",
+    "ui.btn.refresh": "Обновить",
+    "ui.goto.strategies": "Стратегии →",
+    "ui.goto.diagnostics": "Диагностика →",
+    "ui.presets.hint": "Наведите на пресет — появится описание.",
+    "ui.probes.recent": "Последние пробы",
+    "ui.strategies.pick_title": "Выбор стратегии",
+    "ui.strategies.hint": (
+        "Стратегия — набор аргументов winws (обход конкретных узлов). "
+        "«Применить» меняет работу службы сейчас, «Запомнить» привязывает "
+        "выбор к пресету (применится при следующем применении пресета), "
+        "«Попробовать» проверяет стратегию пробами без сохранения."),
+    "ui.field.strategy": "стратегия",
+    "ui.field.for_preset": "для пресета",
+    "ui.btn.remember": "Запомнить",
+    "ui.btn.try": "Попробовать без применения",
+    "ui.strategies.auto_mode": "авто-режим",
+    "ui.youtube_ws.hint": (
+        "Профиль GooglevideoWS для загрузки видео (googlevideo): грузит "
+        "стабильнее ценой скорости. Переключение пересоздаёт службу."),
+    "ui.select.hint": (
+        "Служба пересоздаётся для каждой стратегии: перебор проверяет все "
+        "цели и предлагает лучшую."),
+    "ui.select.retry_failed": "Перебрать проваленные",
+    "ui.select.take_best": "★ Взять лучшую",
+    "ui.table.score": "Счёт",
+    "ui.table.ms": "мс",
+    "ui.table.no_data": "нет данных",
+    "ui.ab.title": "A/B-тест",
+    "ui.ab.hint": (
+        "Служба будет остановлена и запущена заново: сравнение «с обходом» "
+        "и «без обхода» отделяет поломку zapret от блокировки DPI."),
+    "ui.field.group": "группа",
+    "ui.ab.run": "Запустить A/B",
+    "ui.versions.title": "Версии zapret",
+    "ui.field.version": "версия",
+    "ui.btn.switch": "Переключить",
+    "ui.btn.rollback": "Откатиться",
+    "ui.btn.remove_selected": "Удалить выбранную",
+    "ui.btn.check_update": "Проверить обновление",
+    "ui.btn.check_files": "Проверить файлы",
+    "ui.download.title": "Скачивание версий",
+    "ui.field.source": "источник",
+    "ui.btn.list_versions": "Показать версии",
+    "ui.table.version": "Версия",
+    "ui.table.date": "Дата",
+    "ui.table.size": "Размер",
+    "ui.download.hint": "нажмите «Показать версии» — список придёт с GitHub",
+    "ui.bundle.title": "Перенос связки",
+    "ui.bundle.hint": (
+        "Экспорт сохраняет пресет + стратегию + списки исключений одним "
+        "файлом — перенос на другую машину."),
+    "ui.bundle.export": "Экспорт текущего",
+    "ui.bundle.import": "Импорт связки…",
+    "ui.bundle.import_file": "Импорт из файла…",
+    "ui.interface.title": "Интерфейс",
+    "ui.field.tray": "трей",
+    "ui.probes.title": "Пробы целевых сервисов",
+    "ui.table.group": "Группа",
+    "ui.table.target": "Цель",
+    "ui.table.result": "Результат",
+    "ui.table.reason": "Причина",
+    "ui.probes.empty": "нет данных — нажмите «Проверить всё»",
+    "ui.history.title": "История проб",
+    "ui.table.when": "Когда",
+    "ui.table.delta": "Δ к предыдущему",
+    "ui.history.empty": "нет замеров",
+    "ui.user_targets.title": "Свои цели пробы",
+    "ui.user_targets.hint": (
+        "Стандартный список покрывает Discord, YouTube, EA и Ubisoft. Здесь "
+        "можно добавить то, что ломается у вас: свой сервис, прокси, игру."),
+    "ui.field.address": "адрес",
+    "ui.btn.add_target": "Добавить цель",
+    "ui.btn.remove_group": "Удалить группу",
+    "ui.field.level": "уровень",
+    "ui.log.all": "все",
+    "ui.btn.open_file": "Открыть файл",
+    "ui.tg.title": "TgWsProxy — локальный прокси Telegram",
+    "ui.tg.address": "Адрес",
+    "ui.tg.connection": "Подключение",
+    "ui.tg.autostart": "Автозапуск",
+    "ui.tg.domains": "Домены zapret",
+    "ui.tg.install": "Установить/Обновить",
+    "ui.tg.start": "Запустить",
+    "ui.tg.stop": "Остановить",
+    "ui.tg.connect": "Подключить Telegram",
+    "ui.tg.check_conn": "Проверить подключение",
+    "ui.tg.copy_link": "Скопировать tg://ссылку",
+    "ui.folder.title": "Папка и логи",
+    "ui.tg.integration": "Интеграция",
+    "ui.tg.integration_hint": (
+        "MTProto-прокси из официальных релизов Flowseal/tg-ws-proxy: "
+        "трафик Telegram уходит в DC по WebSocket/TLS, сторонние серверы не "
+        "нужны. «Telegram-домены» добавляет telegram-домены в user-лист "
+        "zapret (прямой TCP, пока прокси не поднят); «Фикс dc_ip» применяет "
+        "рецепт README — оставить только DC 4, чтобы грузились фото/видео "
+        "у аккаунтов без Premium."),
+    "ui.tg.domains_toggle": "Telegram-домены: …",
+    "ui.tg.fix_dc": "Фикс dc_ip",
+    "ui.tg.autostart_toggle": "Автозапуск: …",
+    "ui.btn.cancel_op": "Отменить",
+    "ui.status.ready": "готов",
+    "ui.btn.cancel": "Отмена",
+    "ui.btn.ok": "ОК",
+    "ui.btn.add": "Добавить",
+    "ui.editor.title": "Редактор пресета",
+    "ui.field.name": "название",
+    "ui.field.keep": "не трогать",
+    "ui.field.exclusions": "исключения (домены)",
+    "ui.field.extra_domains": "дописи доменов",
+    "ui.field.ip_exclusions": "IP-исключения (CIDR)",
+    "ui.field.description": "описание",
+    "ui.btn.save": "Сохранить",
 }
+
+EN: dict[str, str] = {
+    "app.title": "Diaspas (διάσπασις) — bypass manager",
+    "app.disclaimer": "Not affiliated with Flowseal/zapret. Bypass components "
+                      "— their licenses (see THIRD_PARTY_NOTICES).",
+
+    "status.title": "State",
+    "status.service": "Service",
+    "status.strategy": "Strategy",
+    "status.preset": "Preset",
+    "status.zapret": "zapret folder",
+    "status.not_installed": "not installed",
+    "status.running": "running",
+    "status.stopped": "stopped",
+    "status.unknown": "—",
+    "status.no_dir": "folder not found",
+    "status.check": "Check",
+    "status.checking": "checking...",
+
+    "presets.title": "Presets",
+    "presets.apply": "Apply",
+    "presets.applying": "applying...",
+    "presets.none": "not set",
+
+    "probe.title": "Probes",
+    "probe.run": "Check everything",
+    "probe.running": "checking...",
+    "probe.ab": "A/B test (service on → off → on)",
+    "probe.ab_running": "A/B running...",
+    "probe.verdict": "Verdict",
+    "probe.group_off": "group disabled",
+
+    "select.title": "Strategy selection",
+    "select.run": "Select strategies",
+    "select.running": "selection running...",
+    "select.cancel": "Abort",
+    "select.best": "Recommended",
+    "select.none": "not selected",
+    "select.progress": "{done}/{total}",
+    "select.use": "Take this one",
+
+    "strategies.apply": "Apply strategy",
+    "strategies.auto": "Auto",
+    "strategies.manual": "manual: the strategy is kept when the preset changes",
+    "strategies.auto_on": "auto: select at startup and after failed probes",
+    "strategies.auto_cooldown": "next selection in {minutes} min",
+    "strategies.auto_last": "auto applied {label}",
+    "strategies.auto_confirm": (
+        "Diaspas will check service availability at startup and after failed\n"
+        "probes, sweep strategies and apply the best one itself. The service\n"
+        "will be recreated. Selection runs at most once every 30 minutes.\n\n"
+        "Enable?"),
+    "strategies.mode_set": "strategy change mode: {mode}",
+    "strategies.apply_confirm": (
+        "The zapret service will be recreated with strategy «{label}».\n"
+        "Game Filter, IPSet and domain lists stay as they are.\n\nContinue?"),
+    "strategies.already_active": "This strategy is already active.",
+    "strategies.pick": "Pick a strategy from the list.",
+    "strategies.applied": "strategy {label} applied",
+    "strategies.auto_applied": "auto: applied {label}",
+    "strategies.best_confirm": (
+        "Best strategy: {label}.\nApply it? Current modes will be kept."),
+    "strategies.auto_full": "everything responds — nothing to change",
+    "strategies.auto_none": "no full strategy found — keeping the current one",
+    "strategies.auto_already": "the best strategy is already active",
+    "strategies.auto_preset_off": "preset «Off»: the bypass is deliberately off",
+    "strategies.auto_off": "mode disabled",
+
+    "release.title": "zapret installation",
+    "release.install": "Download latest release",
+    "release.installing": "downloading...",
+    "release.browse": "Choose folder...",
+    "release.version": "Release: {tag}",
+
+    "log.title": "Journal",
+    "log.copy": "Copy",
+
+    "tray.title": "Tray",
+    "tray.enabled": "Hide to tray",
+    "tray.hide": "Hide window",
+    "tray.note": "tray icon: the menu changes preset and strategy, the bypass stays on",
+    "tray.exit_confirm": (
+        "The bypass is running: winws runs as a service.\n"
+        "Close Diaspas? The zapret service will stay enabled."),
+    "tray.unavailable": "tray failed to start: {reason}",
+    "tray.hidden": "window hidden (tray)",
+    "tray.shown": "window shown",
+    "tray.second_instance": "Diaspas is already running — showing the existing window",
+    "tray.on": "tray enabled",
+    "tray.off": "tray disabled",
+
+    "err.no_uac": "Could not obtain administrator rights. Repeat the operation "
+                  "and confirm the Windows prompt — it may be hidden behind "
+                  "the Diaspas window.",
+    "err.no_dir": "zapret folder not found. Set it manually or download "
+                  "a release.",
+    "err.cancelled": "Cancelled.",
+    "err.timeout": "The operation exceeded the allotted time.",
+    "uac.incoming": "Windows will now ask for administrator rights — confirm "
+                    "the prompt (it may be behind the Diaspas window)",
+    "uac.title": "Administrator rights",
+    "uac.body": "Diaspas manages the zapret service through a Windows "
+                "scheduled task.\n\nYou only need to confirm administrator "
+                "rights once — after that every operation runs without "
+                "Windows dialogs.\n\nConfirm?",
+    "uac.done": "Done: further operations run without permission prompts",
+    "uac.declined": "Declined: every operation will ask for rights again",
+
+    # -- static UI text (stage D, wave 1) --------------------------------
+    "ui.tab.overview": "Overview",
+    "ui.tab.strategies": "Strategies",
+    "ui.tab.install": "Install",
+    "ui.tab.diagnostics": "Diagnostics",
+    "ui.tab.journal": "Journal",
+    "ui.state.winws": "winws process",
+    "ui.state.zapret_version": "zapret version",
+    "ui.btn.refresh": "Refresh",
+    "ui.goto.strategies": "Strategies →",
+    "ui.goto.diagnostics": "Diagnostics →",
+    "ui.presets.hint": "Hover a preset — its description appears.",
+    "ui.probes.recent": "Recent probes",
+    "ui.strategies.pick_title": "Strategy selection",
+    "ui.strategies.hint": (
+        "A strategy is a set of winws arguments (bypassing specific hosts). "
+        "«Apply» changes how the service runs now, «Remember» binds the "
+        "choice to the preset (applied on the next preset apply), «Try» "
+        "probes the strategy without saving."),
+    "ui.field.strategy": "strategy",
+    "ui.field.for_preset": "for preset",
+    "ui.btn.remember": "Remember",
+    "ui.btn.try": "Try without applying",
+    "ui.strategies.auto_mode": "auto mode",
+    "ui.youtube_ws.hint": (
+        "GooglevideoWS profile for video downloads (googlevideo): steadier "
+        "at the cost of speed. Switching recreates the service."),
+    "ui.select.hint": (
+        "The service is recreated for each strategy: the sweep checks every "
+        "target and offers the best one."),
+    "ui.select.retry_failed": "Retry failed",
+    "ui.select.take_best": "★ Take best",
+    "ui.table.score": "Score",
+    "ui.table.ms": "ms",
+    "ui.table.no_data": "no data",
+    "ui.ab.title": "A/B test",
+    "ui.ab.hint": (
+        "The service will be stopped and started again: comparing «bypass "
+        "on» with «bypass off» separates a zapret fault from a DPI block."),
+    "ui.field.group": "group",
+    "ui.ab.run": "Run A/B",
+    "ui.versions.title": "zapret versions",
+    "ui.field.version": "version",
+    "ui.btn.switch": "Switch",
+    "ui.btn.rollback": "Roll back",
+    "ui.btn.remove_selected": "Remove selected",
+    "ui.btn.check_update": "Check for update",
+    "ui.btn.check_files": "Check files",
+    "ui.download.title": "Version download",
+    "ui.field.source": "source",
+    "ui.btn.list_versions": "List versions",
+    "ui.table.version": "Version",
+    "ui.table.date": "Date",
+    "ui.table.size": "Size",
+    "ui.download.hint": "press «List versions» — the list comes from GitHub",
+    "ui.bundle.title": "Bundle transfer",
+    "ui.bundle.hint": (
+        "Export saves preset + strategy + exclusion lists into one file — "
+        "transfer to another machine."),
+    "ui.bundle.export": "Export current",
+    "ui.bundle.import": "Import bundle…",
+    "ui.bundle.import_file": "Import from file…",
+    "ui.interface.title": "Interface",
+    "ui.field.tray": "tray",
+    "ui.probes.title": "Target service probes",
+    "ui.table.group": "Group",
+    "ui.table.target": "Target",
+    "ui.table.result": "Result",
+    "ui.table.reason": "Reason",
+    "ui.probes.empty": "no data — press «Check everything»",
+    "ui.history.title": "Probe history",
+    "ui.table.when": "When",
+    "ui.table.delta": "Δ vs previous",
+    "ui.history.empty": "no measurements",
+    "ui.user_targets.title": "Custom probe targets",
+    "ui.user_targets.hint": (
+        "The default list covers Discord, YouTube, EA and Ubisoft. Add what "
+        "breaks for you: your own service, a proxy, a game."),
+    "ui.field.address": "address",
+    "ui.btn.add_target": "Add target",
+    "ui.btn.remove_group": "Remove group",
+    "ui.field.level": "level",
+    "ui.log.all": "all",
+    "ui.btn.open_file": "Open file",
+    "ui.tg.title": "TgWsProxy — local Telegram proxy",
+    "ui.tg.address": "Address",
+    "ui.tg.connection": "Connection",
+    "ui.tg.autostart": "Autostart",
+    "ui.tg.domains": "zapret domains",
+    "ui.tg.install": "Install/Update",
+    "ui.tg.start": "Start",
+    "ui.tg.stop": "Stop",
+    "ui.tg.connect": "Connect Telegram",
+    "ui.tg.check_conn": "Check connection",
+    "ui.tg.copy_link": "Copy tg:// link",
+    "ui.folder.title": "Folder and logs",
+    "ui.tg.integration": "Integration",
+    "ui.tg.integration_hint": (
+        "MTProto proxy from the official Flowseal/tg-ws-proxy releases: "
+        "Telegram traffic goes to the DC over WebSocket/TLS, no third-party "
+        "servers needed. «Telegram domains» adds telegram domains to the "
+        "zapret user list (direct TCP while the proxy is down); «Fix dc_ip» "
+        "applies the README recipe — keep only DC 4 so photos/videos load "
+        "for non-Premium accounts."),
+    "ui.tg.domains_toggle": "Telegram domains: …",
+    "ui.tg.fix_dc": "Fix dc_ip",
+    "ui.tg.autostart_toggle": "Autostart: …",
+    "ui.btn.cancel_op": "Cancel",
+    "ui.status.ready": "ready",
+    "ui.btn.cancel": "Cancel",
+    "ui.btn.ok": "OK",
+    "ui.btn.add": "Add",
+    "ui.editor.title": "Preset editor",
+    "ui.field.name": "name",
+    "ui.field.keep": "leave as is",
+    "ui.field.exclusions": "exclusions (domains)",
+    "ui.field.extra_domains": "extra domains",
+    "ui.field.ip_exclusions": "IP exclusions (CIDR)",
+    "ui.field.description": "description",
+    "ui.btn.save": "Save",
+}
+
+LANGS: tuple[str, ...] = ("ru", "en")
+DEFAULT_LANG = "ru"
+
+
+def _norm(value: str) -> str:
+    """Нормализация для поиска по тексту (должна совпадать с normI18n в JS)."""
+    text = str(value).replace("\u00a0", " ").replace("…", "...")
+    text = " ".join(text.split())
+    # «слово ...» и «слово...» - один и тот же ключ (nbsp/пробел перед
+    # многоточием не должен оставлять строку русской)
+    return text.replace(" ...", "...")
+
+
+def lang() -> str:
+    """Код текущего языка из настроек; неизвестный код - язык по умолчанию."""
+    try:
+        from core import paths
+        code = str(paths.read_settings().get("lang") or DEFAULT_LANG)
+    except Exception:  # noqa: BLE001 - язык не должен ронять приложение
+        return DEFAULT_LANG
+    return code if code in LANGS else DEFAULT_LANG
+
+
+def set_lang(code: str) -> bool:
+    """Сохранить язык в настройки; False - неизвестный код."""
+    if code not in LANGS:
+        return False
+    from core import paths
+    settings = paths.read_settings()
+    settings["lang"] = code
+    paths.write_settings(settings)
+    return True
 
 
 def tr(key: str, **kwargs) -> str:
-    """Перевод по ключу; kwargs форматируются, если в тексте есть поля."""
-    text = RU.get(key, key)
+    """Перевод по ключу на текущем языке; kwargs форматируются, если есть поля."""
+    table = EN if lang() == "en" else RU
+    text = table.get(key) or RU.get(key, key)
     if kwargs:
         try:
             return text.format(**kwargs)
         except (KeyError, IndexError):
             return text
     return text
+
+
+def catalog() -> dict:
+    """Каталог для окна: словари обоих языков + перевод по тексту.
+
+    ``by_text`` - «нормализованный русский текст -> en»: статический HTML
+    переводится прогоном без data-атрибутов (текст сам себе ключ).
+    """
+    by_text: dict[str, str] = {}
+    for key, ru in RU.items():
+        en = EN.get(key) or ru
+        by_text[_norm(ru)] = en
+    return {"ru": RU, "en": EN, "by_text": by_text}
