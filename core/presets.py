@@ -892,6 +892,7 @@ def export_bundle(preset: Preset) -> dict:
             "strategy": preset.strategy,
             "game_filter": preset.game_filter, "ipset": preset.ipset,
             "exclude_domains": list(preset.exclude_domains),
+            "exclude_ips": list(preset.exclude_ips),
             "general_domains": list(preset.general_domains),
             "description": preset.description, "off": preset.off}
 
@@ -932,6 +933,9 @@ def import_bundle(data: dict, root: Path | str, *,
             "ipset": str(data.get("ipset") or ""),
             "exclude_domains": [str(d) for d in
                                 (data.get("exclude_domains") or ())],
+            # старые бандлы поля не содержат - читаются как пустой список
+            "exclude_ips": [str(d) for d in
+                            (data.get("exclude_ips") or ())],
             "general_domains": [str(d) for d in
                                 (data.get("general_domains") or ())],
             "description": str(data.get("description") or "")}

@@ -270,10 +270,34 @@ def test_restore_target_uses_actual_strategy_when_unrecognized(isolated, monkeyp
 def test_export_bundle_is_roundtrippable(isolated):
     preset = Preset(key="ubisoft", title="Ubisoft", strategy="general (ALT11).bat",
                     game_filter="all", ipset="any",
-                    exclude_domains=("ubisoft.com", "ubi.com"))
+                    exclude_domains=("ubisoft.com", "ubi.com"),
+                    exclude_ips=("216.98.0.0/16",))
     bundle = pm.export_bundle(preset)
     assert bundle["format"] == 1 and bundle["exclude_domains"] == ["ubisoft.com", "ubi.com"]
     assert bundle["game_filter"] == "all"
+    # IP-исключения - единственная защита игрового фильтра: связка без них
+    # теряла бы их при переносе на другую машину
+    assert bundle["exclude_ips"] == ["216.98.0.0/16"]
+
+
+def test_bundle_roundtrip_keeps_exclude_ips(isolated, monkeypatch, tmp_path):
+    root = make_flowseal(tmp_path / "f", {"general (ALT11).bat": BAT_ALT11})
+    monkeypatch.setattr(paths, "zapret_dir_info", lambda: (root, "settings"))
+    src = Preset(key="k", title="Кастом", strategy="general (ALT11).bat",
+                 exclude_ips=("10.0.0.0/8", "192.168.1.1"))
+    key = pm.import_bundle(pm.export_bundle(src), root)
+    got = next(p for p in pm.load_presets(root) if p.key == key)
+    assert got.exclude_ips == ("10.0.0.0/8", "192.168.1.1")
+
+
+def test_import_bundle_without_ips_field_is_empty(isolated, monkeypatch, tmp_path):
+    """Бандл старого формата (без exclude_ips) читается, а не падает."""
+    root = make_flowseal(tmp_path / "f", {"general (ALT11).bat": BAT_ALT11})
+    monkeypatch.setattr(paths, "zapret_dir_info", lambda: (root, "settings"))
+    key = pm.import_bundle({"title": "Старый", "exclude_domains": ["ea.com"]},
+                           root)
+    got = next(p for p in pm.load_presets(root) if p.key == key)
+    assert got.exclude_ips == ()
 
 
 def test_import_bundle_adds_custom_preset(isolated, monkeypatch, tmp_path):
