@@ -116,6 +116,10 @@ function Test-Http {
 
 # Цели - те же, что в core/probes.py: группы, а не отдельные URL, чтобы
 # результат читался «Discord ok, EA fail» и совпадал с карточкой GUI.
+# Медиа-цели Discord (media/images-ext) здесь НЕ входят намеренно:
+# их глушит провайдер по IP и никакая стратегия это не лечит, а наличие
+# в переборе сделало бы stop_on_full недостижимым - подбор никогда не
+# нашёл бы «полную» стратегию. Медиа меряют обычные пробы (core/probes.py).
 $Targets = @(
     @{ g = "discord"; n = "web";   u = "https://discord.com/" },
     @{ g = "discord"; n = "api";   u = "https://discord.com/api/gateway" },

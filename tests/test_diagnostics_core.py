@@ -131,13 +131,16 @@ def test_probe_group_states_and_order(monkeypatch):
         "https://discord.com/": {"ok": True, "ms": 12, "why": ""},
         "https://discord.com/api/gateway": {"ok": False, "ms": 5, "why": "tls"},
         "https://cdn.discordapp.com/": {"ok": True, "ms": 20, "why": ""},
+        "https://media.discordapp.net/": {"ok": True, "ms": 30, "why": ""},
+        "https://images-ext-1.discordapp.net/": {"ok": False, "ms": 5,
+                                                 "why": "timeout"},
     }
     monkeypatch.setattr(probes, "probe_url", lambda url, timeout=6.0: results.get(
         url, {"ok": False, "ms": 0, "why": "conn"}))
     rep = probes.probe_group("discord", timeout=1)
-    assert rep["state"] == "partial" and rep["count"] == 2 and rep["total"] == 3
+    assert rep["state"] == "partial" and rep["count"] == 3 and rep["total"] == 5
     # порядок целей сохраняется: иначе строка журнала меняла вид при каждом замере
-    assert list(rep["targets"]) == ["web", "api", "cdn"]
+    assert list(rep["targets"]) == ["web", "api", "cdn", "media", "imgext"]
     assert rep["targets"]["api"]["why"] == "tls"
 
 

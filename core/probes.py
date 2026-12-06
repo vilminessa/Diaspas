@@ -21,12 +21,17 @@ DEFAULT_TIMEOUT = 6.0
 
 # (имя группы, [(подпись цели, url), ...])
 # Список покрывает то, что ломалось у нас: авторизация EA/Ubisoft,
-# Discord (веб+CDN), YouTube (веб+поток).
+# Discord (веб+CDN+медиа), YouTube (веб+поток).
+# Медиа-цели (media/images-ext) обязательны: провайдер глушил именно их
+# по IP, при этом cdn отвечал и карточка «Discord полный» врала -
+# внешние картинки и превью при этом не грузились.
 PROBE_GROUPS: dict[str, tuple[tuple[str, str], ...]] = {
     "discord": (
         ("web", "https://discord.com/"),
         ("api", "https://discord.com/api/gateway"),
         ("cdn", "https://cdn.discordapp.com/"),
+        ("media", "https://media.discordapp.net/"),
+        ("imgext", "https://images-ext-1.discordapp.net/"),
     ),
     "youtube": (
         ("web", "https://www.youtube.com/"),
