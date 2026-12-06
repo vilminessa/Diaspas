@@ -40,6 +40,9 @@ object Probes {
                 "web" to "https://discord.com/",
                 "api" to "https://discord.com/api/gateway",
                 "cdn" to "https://cdn.discordapp.com/",
+                // медиа-цели: провайдер глушит их по IP, пока cdn отвечает
+                "media" to "https://media.discordapp.net/",
+                "imgext" to "https://images-ext-1.discordapp.net/",
             ),
             "youtube" to listOf(
                 "web" to "https://www.youtube.com/",
