@@ -59,7 +59,7 @@ PyInstaller: без него надпись «версия берётся из �
 
 Шаги `ci.yml` (push/PR в `main` и `dev`): compileall, `node --check`,
 сверка бандла, pytest, pyflakes, линт workflows. Тесты с сетью и UAC в
-CI не гоняются — они живые (`tests/run_*`, `tests/integration_webapp.py`).
+CI не гоняются — они живые (`tests/run_*`, `tests/manual/integration_webapp.py`).
 
 ## Консоль проекта
 
@@ -246,12 +246,12 @@ handle), а не внешним запросом. Трейный HICON - из б
 
 ## Живые прогоны
 
-- `tests/run_probes.py`, `tests/run_ab.py <группа>` — сеть;
+- `tests/manual/run_probes.py`, `tests/manual/run_ab.py <группа>` — сеть;
 - `tests/run_strategy.py --list | "<файл>" | --auto` — смена стратегии;
   автоцикл гасит `winws` между стратегиями и возвращает обход;
-- `tests/run_select.py` — полный перебор (UAC, минуты);
-- `tests/integration_webapp.py` — полный путь через тот же api, что GUI;
-- `tests/smoke_webview.py`, `tests/smoke_exe.py` — окно и exe: процесс,
+- `tests/manual/run_select.py` — полный перебор (UAC, минуты);
+- `tests/manual/integration_webapp.py` — полный путь через тот же api, что GUI;
+- `tests/manual/smoke_webview.py`, `tools/smoke_exe.py` — окно и exe: процесс,
   мост JS↔Python, журнал, закрытие;
 - служебные задачи планировщика (`DiaspasService`, `DiaspasSelector`)
   регистрируются одним UAC и больше его не дергают; удалить —

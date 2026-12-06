@@ -71,7 +71,7 @@ def test_scripted_dangerous_item_refused_without_yes(quiet):
 
 def test_scripted_dangerous_item_with_yes_runs(quiet):
     assert dc.main(["I", "--yes", "--scripted"]) == 0
-    assert quiet == [[dc.PY, "tests/run_e2e_install.py"]]
+    assert quiet == [[dc.PY, "tests/manual/run_e2e_install.py"]]
 
 
 def test_safe_items_run_without_confirmation(quiet):
@@ -111,7 +111,7 @@ def test_ab_group_argument(monkeypatch, quiet):
     """A/B подтверждается в меню-режиме и принимает группу аргументом."""
     monkeypatch.setattr(dc, "_ask", lambda text: "y")
     assert dc.main(["F", "ea"]) == 0
-    assert quiet == [[dc.PY, "tests/run_ab.py", "ea"]]
+    assert quiet == [[dc.PY, "tests/manual/run_ab.py", "ea"]]
 
 
 def test_tray_launch_starts_hidden(quiet):

@@ -136,7 +136,7 @@ def op_tray(args: list[str]) -> int:
 
 
 def op_smoke_gui(args: list[str]) -> int:
-    return _run([PY, "tests/smoke_webview.py"], args)
+    return _run([PY, "tests/manual/smoke_webview.py"], args)
 
 
 def op_tests(args: list[str]) -> int:
@@ -223,7 +223,7 @@ def op_files_check(args: list[str]) -> int:
     if not service.state().installed:
         print("службы нет - проверять ссылку ImagePath нечего")
         return 2
-    return _run([PY, "tests/check_service_files.py"], args)
+    return _run([PY, "tests/manual/check_service_files.py"], args)
 
 
 def op_strategies(args: list[str]) -> int:
@@ -256,11 +256,11 @@ def op_strategy_auto(args: list[str]) -> int:
 
 
 def op_select(args: list[str]) -> int:
-    return _run([PY, "tests/run_select.py"], args)
+    return _run([PY, "tests/manual/run_select.py"], args)
 
 
 def op_probes(args: list[str]) -> int:
-    return _run([PY, "tests/run_probes.py"], args)
+    return _run([PY, "tests/manual/run_probes.py"], args)
 
 
 def op_ab(args: list[str]) -> int:
@@ -270,7 +270,7 @@ def op_ab(args: list[str]) -> int:
             print("укажите группу: debug.bat F ea")
             return 2
         group = _ask("Группа целей (discord|youtube|ea|ubisoft):") or "ubisoft"
-    return _run([PY, "tests/run_ab.py"], [group])
+    return _run([PY, "tests/manual/run_ab.py"], [group])
 
 
 def op_tasks(args: list[str]) -> int:
@@ -297,14 +297,14 @@ def op_tasks_delete(args: list[str]) -> int:
 
 
 def op_release(args: list[str]) -> int:
-    return _run([PY, "tests/run_e2e_install.py"], args)
+    return _run([PY, "tests/manual/run_e2e_install.py"], args)
 
 
 def op_exe(args: list[str]) -> int:
     rc = _run([PY, "-m", "PyInstaller", "diaspas.spec", "--noconfirm"])
     if rc:
         return rc
-    return _run([PY, "tests/smoke_exe.py"], args)
+    return _run([PY, "tools/smoke_exe.py"], args)
 
 
 def op_version_show(args: list[str]) -> int:
