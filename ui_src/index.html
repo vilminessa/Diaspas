@@ -77,6 +77,13 @@
       <div class="card-title">Пресеты</div>
       <div id="preset-grid" class="preset-grid"></div>
       <div id="preset-hint" class="note muted">Наведите на пресет — появится описание.</div>
+      <!-- перенос связки «пресет + стратегия + списки»: раньше отдельная
+           карточка на вкладке Установка -->
+      <div class="btn-row" title="Экспорт сохраняет пресет + стратегию + списки исключений одним файлом — перенос на другую машину.">
+        <button id="btn-export-preset" class="btn">Экспорт…</button>
+        <button id="btn-import-preset" class="btn">Импорт связки…</button>
+        <button id="btn-import-file" class="btn">Импорт из файла…</button>
+      </div>
     </div>
 
     <div class="card">
@@ -96,11 +103,8 @@
   <section id="tab-strategies" class="panel">
 
     <div class="card">
-      <div class="card-title">Выбор стратегии</div>
-      <p class="note muted">Стратегия — набор аргументов winws (обход конкретных
-        узлов). «Применить» меняет работу службы сейчас, «Запомнить» привязывает
-        выбор к пресету (применится при следующем применении пресета),
-        «Попробовать» проверяет стратегию пробами без сохранения.</p>
+      <div class="card-title" title="Стратегия — набор аргументов winws (обход конкретных узлов). «Применить» меняет работу службы сейчас, «Запомнить» привязывает выбор к пресету (применится при следующем применении пресета), «Попробовать» проверяет стратегию пробами без сохранения.">Выбор стратегии</div>
+      <p class="note muted">Применить — сейчас, Запомнить — к пресету, Проба — без сохранения.</p>
       <div class="version-row">
         <label class="field">стратегия
           <select id="strategy-select"></select>
@@ -132,19 +136,16 @@
            профиль GooglevideoWS для грузящихся медленно видео googlevideo.
            Показывается только для установок с winws2.exe - в 1.x режима нет -->
       <div class="strategy-row hidden" id="youtube-ws-row">
-        <label class="field">YouTube WS
+        <label class="field" title="Профиль GooglevideoWS для загрузки видео (googlevideo): грузит стабильнее ценой скорости. Переключение пересоздаёт службу.">YouTube WS
           <select id="youtube-ws-select"></select>
         </label>
-        <span class="note muted">Профиль GooglevideoWS для загрузки видео
-          (googlevideo): грузит стабильнее ценой скорости. Переключение
-          пересоздаёт службу.</span>
+        <span class="note muted">стабильнее ценой скорости</span>
       </div>
     </div>
 
     <div class="card">
-      <div class="card-title">Перебор стратегий</div>
-      <p class="note muted">Служба пересоздаётся для каждой стратегии: перебор
-        проверяет все цели и предлагает лучшую.</p>
+      <div class="card-title" title="Служба пересоздаётся для каждой стратегии: перебор проверяет все цели и предлагает лучшую.">Перебор стратегий</div>
+      <p class="note muted">Служба пересоздаётся для каждой стратегии.</p>
       <div class="btn-row">
         <button id="btn-select" class="btn primary">Перебрать стратегии</button>
         <button id="btn-select-failed" class="btn" disabled>Перебрать проваленные</button>
@@ -164,9 +165,8 @@
     </div>
 
     <div class="card">
-      <div class="card-title">A/B-тест</div>
-      <p class="note muted">Служба будет остановлена и запущена заново: сравнение
-        «с обходом» и «без обхода» отделяет поломку zapret от блокировки DPI.</p>
+      <div class="card-title" title="Служба будет остановлена и запущена заново: сравнение «с обходом» и «без обхода» отделяет поломку zapret от блокировки DPI.">A/B-тест</div>
+      <p class="note muted">с обходом против без: отличает поломку zapret от блокировки DPI</p>
       <div class="btn-row">
         <label class="field">группа
           <select id="ab-group">
@@ -202,22 +202,19 @@
         <button id="btn-install" class="btn primary">Скачать последний релиз</button>
         <button id="btn-pick-dir" class="btn">Указать папку…</button>
       </div>
-    </div>
-
-    <div class="card">
-      <div class="card-title">Скачивание версий</div>
+      <!-- скачивание любой версии: раньше была отдельная карточка -->
       <div class="btn-row">
         <label class="field">источник
           <select id="release-repo"></select>
         </label>
-        <button id="btn-list-releases" class="btn">Показать версии</button>
+        <button id="btn-list-releases" class="btn">Обновить список</button>
       </div>
       <div class="table-wrap">
         <table class="table" id="release-table">
           <thead><tr><th>Версия</th><th>Дата</th><th>Размер</th>
             <th></th></tr></thead>
           <tbody><tr><td colspan="4" class="muted">
-            нажмите «Показать версии» — список придёт с GitHub
+            загружаю список версий…
           </td></tr></tbody>
         </table>
       </div>
@@ -225,20 +222,9 @@
     </div>
 
     <div class="card">
-      <div class="card-title">Перенос связки</div>
-      <p class="note muted">Экспорт сохраняет пресет + стратегию + списки
-        исключений одним файлом — перенос на другую машину.</p>
-      <div class="btn-row">
-        <button id="btn-export-preset" class="btn">Экспорт текущего</button>
-        <button id="btn-import-preset" class="btn">Импорт связки…</button>
-        <button id="btn-import-file" class="btn">Импорт из файла…</button>
-      </div>
-    </div>
-
-    <div class="card">
       <div class="card-title">Интерфейс</div>
       <div class="strategy-row">
-        <label class="check" title="Иконка в трее: меню меняет пресет и стратегию, обход при этом не выключается">
+        <label class="check" title="иконка в трее: меню меняет пресет и стратегию, обход не выключается">
           <input type="checkbox" id="tray-enabled"> трей
         </label>
         <button id="btn-hide-window" class="btn">Скрыть окно</button>
@@ -288,10 +274,8 @@
     </div>
 
     <div class="card">
-      <div class="card-title">Свои цели пробы</div>
-      <p class="note muted">Стандартный список покрывает Discord, YouTube, EA и
-        Ubisoft. Здесь можно добавить то, что ломается у вас: свой сервис,
-        прокси, игру.</p>
+      <div class="card-title" title="Стандартный список покрывает Discord, YouTube, EA и Ubisoft. Здесь можно добавить то, что ломается у вас: свой сервис, прокси, игру.">Свои цели пробы</div>
+      <p class="note muted">добавьте то, что ломается у вас: сервис, прокси, игру</p>
       <div id="user-groups" class="chips">—</div>
       <div class="btn-row">
         <label class="field">группа
@@ -368,14 +352,8 @@
       </div>
       <div class="col">
         <div class="card">
-          <div class="card-title">Интеграция</div>
-          <div class="note muted">MTProto-прокси из официальных релизов
-            Flowseal/tg-ws-proxy: трафик Telegram уходит в DC по
-            WebSocket/TLS, сторонние серверы не нужны. «Telegram-домены»
-            добавляет telegram-домены в user-лист zapret (прямой TCP,
-            пока прокси не поднят); «Фикс dc_ip» применяет рецепт
-            README — оставить только DC 4, чтобы грузились фото/видео
-            у аккаунтов без Premium.</div>
+          <div class="card-title" title="MTProto-прокси из официальных релизов Flowseal/tg-ws-proxy: трафик Telegram уходит в DC по WebSocket/TLS, сторонние серверы не нужны. «Telegram-домены» добавляет telegram-домены в user-лист zapret (прямой TCP, пока прокси не поднят); «Фикс dc_ip» применяет рецепт README — оставить только DC 4, чтобы грузились фото/видео у аккаунтов без Premium.">Интеграция</div>
+          <div class="note muted">MTProto-прокси из официальных релизов: трафик в DC по WebSocket/TLS</div>
           <div class="btn-row">
             <button id="tg-btn-zapret" class="btn">Telegram-домены: …</button>
             <button id="tg-btn-dc" class="btn">Фикс dc_ip</button>

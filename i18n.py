@@ -171,16 +171,16 @@ RU: dict[str, str] = {
     "ui.btn.check_files": "Проверить файлы",
     "ui.download.title": "Скачивание версий",
     "ui.field.source": "источник",
-    "ui.btn.list_versions": "Показать версии",
+    "ui.btn.list_versions": "Обновить список",
     "ui.table.version": "Версия",
     "ui.table.date": "Дата",
     "ui.table.size": "Размер",
-    "ui.download.hint": "нажмите «Показать версии» — список придёт с GitHub",
+    "ui.download.hint": "загружаю список версий…",
     "ui.bundle.title": "Перенос связки",
     "ui.bundle.hint": (
         "Экспорт сохраняет пресет + стратегию + списки исключений одним "
         "файлом — перенос на другую машину."),
-    "ui.bundle.export": "Экспорт текущего",
+    "ui.bundle.export": "Экспорт…",
     "ui.bundle.import": "Импорт связки…",
     "ui.bundle.import_file": "Импорт из файла…",
     "ui.interface.title": "Интерфейс",
@@ -252,6 +252,15 @@ RU: dict[str, str] = {
     "update.no_digest": "У релиза нет sha256-дайджеста — файл не скачивается.",
     "update.digest_mismatch": "Контрольная сумма не совпала — файл не установлен.",
     "update.download_failed": "Не удалось скачать обновление: {error}",
+    # короткие строки вместо абзацев (полные тексты живут в title-тултипах)
+    "ui.strategies.hint_short": "Применить — сейчас, Запомнить — к пресету, Проба — без сохранения.",
+    "ui.select.hint_short": "Служба пересоздаётся для каждой стратегии.",
+    "ui.ab.hint_short": "с обходом против без: отличает поломку zapret от блокировки DPI",
+    "ui.user_targets.hint_short": "добавьте то, что ломается у вас: сервис, прокси, игру",
+    "ui.youtube_ws.hint_short": "стабильнее ценой скорости",
+    "ui.tg.integration_hint_short": "MTProto-прокси из официальных релизов: трафик в DC по WebSocket/TLS",
+    "ui.version.title": "Тег сборки; unreleased — собрано не из тега",
+    "ui.strategies.auto_title": "Подбор при запуске и после проб с сбоями",
 }
 
 EN: dict[str, str] = {
@@ -411,16 +420,16 @@ EN: dict[str, str] = {
     "ui.btn.check_files": "Check files",
     "ui.download.title": "Version download",
     "ui.field.source": "source",
-    "ui.btn.list_versions": "List versions",
+    "ui.btn.list_versions": "Refresh list",
     "ui.table.version": "Version",
     "ui.table.date": "Date",
     "ui.table.size": "Size",
-    "ui.download.hint": "press «List versions» — the list comes from GitHub",
+    "ui.download.hint": "loading version list…",
     "ui.bundle.title": "Bundle transfer",
     "ui.bundle.hint": (
         "Export saves preset + strategy + exclusion lists into one file — "
         "transfer to another machine."),
-    "ui.bundle.export": "Export current",
+    "ui.bundle.export": "Export…",
     "ui.bundle.import": "Import bundle…",
     "ui.bundle.import_file": "Import from file…",
     "ui.interface.title": "Interface",
@@ -492,6 +501,15 @@ EN: dict[str, str] = {
     "update.no_digest": "The release has no sha256 digest — the file won't be downloaded.",
     "update.digest_mismatch": "Checksum mismatch — the file was not installed.",
     "update.download_failed": "Failed to download the update: {error}",
+    # short lines instead of paragraphs (full texts live in title tooltips)
+    "ui.strategies.hint_short": "Apply — now, Remember — to the preset, Try — without saving.",
+    "ui.select.hint_short": "The service is recreated for each strategy.",
+    "ui.ab.hint_short": "bypass on vs off: separates a zapret fault from a DPI block",
+    "ui.user_targets.hint_short": "add what breaks for you: a service, a proxy, a game",
+    "ui.youtube_ws.hint_short": "steadier at the cost of speed",
+    "ui.tg.integration_hint_short": "MTProto proxy from the official releases: traffic to the DC over WebSocket/TLS",
+    "ui.version.title": "Build tag; unreleased — built outside a tag",
+    "ui.strategies.auto_title": "Selection at startup and after failed probes",
 }
 
 LANGS: tuple[str, ...] = ("ru", "en")

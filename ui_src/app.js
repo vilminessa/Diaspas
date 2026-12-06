@@ -47,6 +47,12 @@ function applyStaticLang(lang) {
     const en = map[normI18n(el.textContent)];
     if (en) el.textContent = en;
   });
+  // title-тултипы: полные подсказки, ушедшие из абзацев, тоже переводим
+  document.querySelectorAll("body [title]").forEach((el) => {
+    const raw = el.getAttribute("title") || "";
+    const en = map[normI18n(raw)];
+    if (en) el.setAttribute("title", en);
+  });
 }
 
 /* Перевод по ключу каталога (волна 2 мигрирует сюда остальные строки):
@@ -950,8 +956,8 @@ async function listReleases() {
     toast("Ошибка: " + ((res && res.error) || "нет связи с GitHub"), "err");
     return;
   }
-  S.releaseRepos = res.repos;
-  renderRepoSelect(res.repos);
+  S.releaseRepos = res.repos || [];
+  renderRepoSelect(S.releaseRepos);
   renderReleaseTable(currentRepo());
 }
 
@@ -964,6 +970,15 @@ function currentRepo() {
 function renderRepoSelect(repos) {
   const sel = $("#release-repo");
   sel.innerHTML = "";
+  if (!repos || !repos.length) {
+    // пустой select не бывает: либо источники, либо честное «нет данных»
+    const opt = document.createElement("option");
+    opt.value = "";
+    opt.textContent = t("ui.table.no_data");
+    opt.disabled = true;
+    sel.appendChild(opt);
+    return;
+  }
   repos.forEach((r) => {
     const opt = document.createElement("option");
     opt.value = r.repo;
@@ -2047,6 +2062,10 @@ async function init() {
         runAuto("авто: проверяю доступность при запуске…");
       }, 400);
     }
+    // список источников/версий - авто-загрузка, чтобы select «источник» не
+    // был пустым до кликов; с задержкой, чтобы не занять busy-флаг раньше
+    // авто-режима (кэш/сеть с офлайн-фолбэком на стороне API)
+    setTimeout(() => { listReleases(); }, 1500);
   } catch (e) {
     toast("Ошибка инициализации: " + e, "err");
   }

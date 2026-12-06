@@ -25,7 +25,7 @@
 
   --radius: 10px;
   --radius-s: 6px;
-  --gap: 16px;
+  --gap: 12px;
 
   --font: system-ui, "Segoe UI", -apple-system, sans-serif;
   --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
@@ -43,13 +43,17 @@ html, body {
   overflow: hidden;
   user-select: none;
 }
+/* колонка шапка -> вкладки -> контент -> статус-бар: без магических
+   calc(100% - Npx) - высота контента считается сама, правки отступов
+   шапки её больше не ломают */
+body { display: flex; flex-direction: column; }
 
 /* ── шапка ─────────────────────────────────────────────────── */
 .topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 20px;
+  padding: 8px 16px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
@@ -57,7 +61,7 @@ html, body {
 .brand-mark { color: var(--accent); font-size: 16px; }
 .brand-name { font-size: 16px; font-weight: 600; letter-spacing: .02em; }
 .brand-sub { font-size: 12px; color: var(--faint); font-style: italic; }
-.topbar-right { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.topbar-right { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .path {
   font: 12px var(--mono);
   color: var(--muted);
@@ -90,7 +94,7 @@ html, body {
 .tabs {
   display: flex;
   gap: 4px;
-  padding: 0 20px;
+  padding: 0 16px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
@@ -101,7 +105,7 @@ html, body {
   border-bottom: 2px solid transparent;
   color: var(--muted);
   font: 14px var(--font);
-  padding: 10px 16px;
+  padding: 8px 14px;
   cursor: pointer;
   transition: color .12s, border-color .12s;
 }
@@ -114,9 +118,10 @@ html, body {
 
 /* ── контент ───────────────────────────────────────────────── */
 .content {
-  height: calc(100% - 46px - 41px - 30px);
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: var(--gap) 20px;
+  padding: var(--gap) var(--gap);
 }
 .panel { display: none; }
 /* панель = колонка карточек с единым ритмом отступов;
@@ -144,10 +149,10 @@ html, body {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 16px;
+  padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 /* в flex-панели карточка журнала занимает всё оставшееся место */
 .card.grow { flex: 1; min-height: 240px; }
@@ -161,7 +166,7 @@ html, body {
 .row-between { display: flex; align-items: center; justify-content: space-between; }
 
 /* ── герой-статус ──────────────────────────────────────────── */
-.hero { display: flex; align-items: center; gap: 14px; }
+.hero { display: flex; align-items: center; gap: 10px; }
 .big-dot {
   width: 14px; height: 14px; border-radius: 50%;
   flex: none;
@@ -176,7 +181,7 @@ html, body {
 .kv {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 6px 16px;
+  gap: 5px 12px;
   margin: 0;
 }
 .kv dt { color: var(--muted); font-size: 13px; }
@@ -185,8 +190,8 @@ html, body {
    всё состояние читается одним взглядом, без вертикального скролла */
 .kv-3 {
   grid-template-columns: repeat(3, auto 1fr);
-  gap: 8px 24px;
-  padding: 12px 14px;
+  gap: 6px 16px;
+  padding: 8px 10px;
   background: var(--widget);
   border: 1px solid var(--border);
   border-radius: var(--radius-s);
@@ -200,7 +205,7 @@ html, body {
   border-left: 3px solid var(--accent);
   background: var(--widget);
   border-radius: var(--radius-s);
-  padding: 9px 13px;
+  padding: 8px 12px;
   font-size: 13.5px;
   color: var(--text);
 }
@@ -212,7 +217,7 @@ html, body {
   border: 1px solid var(--border-strong);
   color: var(--text);
   font: 13.5px var(--font);
-  padding: 7px 14px;
+  padding: 6px 12px;
   border-radius: var(--radius-s);
   cursor: pointer;
   transition: background .12s, border-color .12s, opacity .12s;
@@ -239,7 +244,7 @@ select {
   color: var(--text);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-s);
-  padding: 6px 8px;
+  padding: 5px 8px;
   font: 13px var(--font);
 }
 select:focus { outline: none; border-color: var(--accent); }
@@ -268,7 +273,7 @@ input[type="text"] {
   color: var(--text);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-s);
-  padding: 6px 8px;
+  padding: 5px 8px;
   font: 13px var(--mono);
   /* текст поля выделяется: в окне user-select выключен целиком */
   user-select: text;
@@ -281,7 +286,7 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 5px 12px;
+  padding: 4px 10px;
   background: var(--widget);
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -317,7 +322,9 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
 .preset-card.active { border-color: var(--accent); background: var(--accent-soft); }
 .preset-card .name { font-weight: 600; font-size: 14px; display: flex; justify-content: space-between; }
 .preset-card .name .mark { color: var(--accent); }
-.preset-card .desc { font-size: 12px; color: var(--muted); line-height: 1.35; }
+.preset-card .desc { font-size: 12px; color: var(--muted); line-height: 1.35;
+                     display: -webkit-box; -webkit-line-clamp: 2;
+                     -webkit-box-orient: vertical; overflow: hidden; }
 /* стратегия пресета: без неё «ALT11 на всё» выглядело неизменяемым */
 .preset-card .strat { font: 11px var(--mono); color: var(--faint); }
 .preset-card .strat.custom { color: var(--accent); }
@@ -338,10 +345,10 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
   background: var(--widget);
   color: var(--muted);
   font-weight: 600;
-  padding: 7px 12px;
+  padding: 6px 10px;
   border-bottom: 1px solid var(--border);
 }
-.table td { padding: 6px 12px; border-bottom: 1px solid var(--border); }
+.table td { padding: 5px 10px; border-bottom: 1px solid var(--border); }
 .table tbody tr:last-child td { border-bottom: none; }
 .table tbody tr:nth-child(even) { background: rgba(255, 255, 255, .02); }
 .table .ok { color: var(--ok); }
@@ -369,7 +376,7 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
   border-left: 3px solid var(--accent);
   background: var(--widget);
   border-radius: var(--radius-s);
-  padding: 10px 14px;
+  padding: 8px 10px;
   white-space: pre-wrap;
   font-size: 13.5px;
 }
@@ -382,7 +389,7 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
   background: #0e1216;
   border: 1px solid var(--border);
   border-radius: var(--radius-s);
-  padding: 10px 12px;
+  padding: 8px 10px;
   font: 12.5px/1.55 var(--mono);
   overflow-y: auto;
   flex: 1;
@@ -403,8 +410,8 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 30px;
-  padding: 0 20px;
+  height: 28px;
+  padding: 0 16px;
   background: var(--surface);
   border-top: 1px solid var(--border);
   font-size: 12.5px;
@@ -436,8 +443,8 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
   background: var(--surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
-  padding: 18px;
-  display: flex; flex-direction: column; gap: 12px;
+  padding: 14px;
+  display: flex; flex-direction: column; gap: 10px;
 }
 .modal-title { font-size: 15px; font-weight: 600; }
 .modal-body { font-size: 13.5px; color: var(--text); white-space: pre-wrap; }
