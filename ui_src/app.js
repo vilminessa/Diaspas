@@ -1280,6 +1280,32 @@ async function runProbes() {
   }
 }
 
+/* ── диагноз одной кнопкой ─────────────────────────────────────────── */
+async function runDiagnose() {
+  if (S.busy) return;
+  setBusy(true, "диагностика…");
+  try {
+    const res = await api().diagnose();
+    const box = $("#diagnose-result");
+    if (!res || !res.ok) {
+      toast("Диагностика: " + ((res && res.error) || "нет ответа"), "err");
+      return;
+    }
+    box.classList.remove("hidden");
+    const lines = [res.title, res.recommendation];
+    if ((res.changes || []).length) {
+      lines.push("с прошлого замера: " + res.changes.join(", "));
+    }
+    box.textContent = lines.join("\n");
+    toast(res.title, res.kind === "ok" ? "ok" : "err");
+  } catch (e) {
+    toast("Диагностика: " + e, "err");
+  } finally {
+    setBusy(false, "готов");
+    await refreshHistory();
+  }
+}
+
 /* ── история замеров ───────────────────────────────────────────────── */
 function fmtTs(ts) {
   if (!ts) return "—";
@@ -1671,6 +1697,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#btn-install").onclick = installRelease;
   $("#btn-quick-probe").onclick = () => { switchTab("diagnostics"); runProbes(); };
   $("#btn-probe").onclick = runProbes;
+  $("#btn-diagnose").onclick = runDiagnose;
   $("#btn-history-refresh").onclick = refreshHistory;
   $("#btn-pg-add").onclick = addProbeTarget;
   $("#btn-pg-remove").onclick = removeProbeGroup;

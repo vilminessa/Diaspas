@@ -33,6 +33,8 @@ from core import abtest, autoselect, autoswitch, history, installs, log as dlog,
 from core import presets as presets_mod
 from core import probes, release, service, strategies as strategies_mod, tgproxy, tray, win32
 from core import youtube_ws
+from core import diagnose as diagnose_mod
+from core import watchdog as watchdog_mod
 from i18n import tr
 from ui.bundle import INDEX_HTML
 
@@ -110,6 +112,9 @@ class App:
         self._running = True  # флаг для остановки цикла
         # один warning о дрейфе пресета на сессию
         self._warned_drift = False
+        # watchdog падающей службы + последнее ServiceState для него
+        self._watchdog = watchdog_mod.Watchdog()
+        self._last_st = None
 
     # -- background обновление состояния -------------------------------
 
@@ -125,6 +130,7 @@ class App:
         while self._running:
             try:
                 data = self._collect_state()
+                self._watchdog_tick()
                 if data != last:
                     last = data
                     self.emitter.emit("state", data)
@@ -138,6 +144,41 @@ class App:
         self._state_timer = threading.Timer(0, self._refresh_state_loop)
         self._state_timer.daemon = True
         self._state_timer.start()
+
+    def _watchdog_tick(self) -> None:
+        """Падение службы: автоперезапуск с лимитом вместо молчаливого «стояла».
+
+        Перебор и операции сами управляют службой - во время них не
+        вмешиваемся (oplock/current + _select_running).
+        """
+        st = self._last_st
+        if st is None or self._select_running or oplock.current():
+            return
+        action = self._watchdog.observe(st)
+        if not action:
+            return
+        if action["action"] == "restart":
+            n, total = action["attempt"], watchdog_mod.MAX_RESTARTS
+            self.log("warning",
+                     f"watchdog: служба упала ({action['reason']}) - "
+                     f"автоперезапуск {n}/{total}")
+            self.emitter.emit("toast", {
+                "text": f"Служба упала - перезапускаю ({n}/{total}). "
+                        f"Если повторится: WinDivert/антивирус.",
+                "kind": ""})
+            res = service.start(log=self.log)
+            if not (res or {}).get("ok"):
+                self.log("warning", "watchdog: автоперезапуск не удался: "
+                                    f"{(res or {}).get('error') or 'нет ответа'}")
+        else:
+            self.log("warning",
+                     f"watchdog: служба не поднимается ({action['reason']}), "
+                     f"автоперезапуски исчерпаны - проверьте WinDivert64.sys "
+                     f"и антивирус")
+            self.emitter.emit("toast", {
+                "text": "Служба не запускается сама - проверьте WinDivert "
+                        "и антивирус (подробности в журнале).",
+                "kind": "err"})
 
     # -- журнал --------------------------------------------------------
 
@@ -220,6 +261,7 @@ class App:
         или автозапуск после перезагрузки ПК).
         """
         st = service.state()
+        self._last_st = st          # состояние для watchdog в фоновом цикле
         current = None
         # пресеты под активную папку: стратегия дефолта зависит от layout
         presets = presets_mod.load_presets(self.zapret_root)
@@ -877,9 +919,16 @@ class App:
         self.last_probes = report
         line = probes.probe_line(report)
         self.log("info", f"пробы: {line}")
-        # замер в историю: «было/стало» нужно и после закрытия окна, и
-        # когда пользователь менял стратегию в прошлый сеанс
-        st = service.state()
+        self._record_probes(report)
+        self.emitter.emit("probes", report)
+        return report
+
+    def _record_probes(self, report: dict, st=None) -> None:
+        """Замер в историю: «было/стало» нужно и после закрытия окна, и
+        когда пользователь менял стратегию в прошлый сеанс. Помимо групп
+        пишем поцельные ok - по ним diagnose считает «было/стало» по цели.
+        """
+        st = st if st is not None else service.state()
         history.append({
             "state": report.get("state"), "count": report.get("count"),
             "total": report.get("total"),
@@ -890,9 +939,12 @@ class App:
                               "count": rep.get("count"),
                               "total": rep.get("total")}
                        for name, rep in (report.get("groups") or {}).items()},
+            "targets": {gname: {tname: bool(t.get("ok"))
+                                for tname, t in
+                                (rep.get("targets") or {}).items()
+                                if isinstance(t, dict)}
+                        for gname, rep in (report.get("groups") or {}).items()},
         })
-        self.emitter.emit("probes", report)
-        return report
 
     def probe_history(self, n: int = 12) -> dict:
         """Последние замеры: история проб с привязкой к пресету и стратегии."""
@@ -902,6 +954,66 @@ class App:
             limit = 12
         return {"ok": True, "items": history.tail(limit),
                 "total": len(history.tail(history.LIMIT))}
+
+    def diagnose(self) -> dict:
+        """Диагноз одной кнопкой: пробы + служба + журнал -> один вердикт.
+
+        Дорогая часть - пробы всех групп (секунды, как у «Проверить всё»);
+        A/B остаётся отдельной кнопкой (качает службу), но вердикт
+        рекомендует его, когда цель падает при живом обходе.
+        """
+        if self.zapret_root is None:
+            return {"ok": False, "error": tr("err.no_dir")}
+        self.log("info", "диагностика: старт")
+        report = probes.probe_all(timeout=6.0)
+        self.last_probes = report
+        self.log("info", f"диагностика: {probes.probe_line(report)}")
+        st = service.state()
+        self._record_probes(report, st)
+        self.emitter.emit("probes", report)
+        v = diagnose_mod.verdict(
+            report, st, journal=dlog.tail(60),
+            excluded=self._excluded_hits(report, st),
+            changes=[f"{c['group']}/{c['name']} "
+                     f"{'ok' if c['was'] else 'упало'}->"
+                     f"{'ok' if c['now'] else 'упало'}"
+                     for c in history.target_changes()])
+        level = "info" if v["kind"] == "ok" else "warning"
+        self.log(level, f"диагностика: {v['title']} - {v['recommendation']}")
+        self.emitter.emit("diagnose", v)
+        return {"ok": True, **v}
+
+    def _excluded_hits(self, report: dict, st) -> list[str]:
+        """Неответившие цели, чьи домены лежат в исключениях пресета."""
+        try:
+            cur = presets_mod.current_preset(
+                self.zapret_root, st,
+                presets=presets_mod.load_presets(self.zapret_root),
+                active_key=presets_mod.active_preset_key())
+        except Exception:  # noqa: BLE001 - распознавание не должно валить диагностику
+            cur = None
+        domains = tuple(str(d).lower()
+                        for d in (getattr(cur, "exclude_domains", ()) or ()))
+        if not domains:
+            return []
+        from urllib.parse import urlparse
+        urls: dict[tuple[str, str], str] = {}
+        for gname, defs in probes.all_groups().items():
+            for tname, url in defs:
+                urls[(str(gname), str(tname))] = url
+        hits: list[str] = []
+        for gname, grep in (report.get("groups") or {}).items():
+            if not isinstance(grep, dict):
+                continue
+            for tname, t in (grep.get("targets") or {}).items():
+                if not isinstance(t, dict) or t.get("ok"):
+                    continue
+                url = urls.get((str(gname), str(tname)), "")
+                host = (urlparse(url).hostname or "").lower()
+                if host and any(host == d or host.endswith("." + d)
+                                for d in domains):
+                    hits.append(f"{gname}/{tname}")
+        return hits
 
     def probe_groups_add(self, name: str, url: str) -> dict:
         """Добавить цель в пользовательскую группу пробы."""
@@ -1662,6 +1774,7 @@ def run() -> int:
     api.check_install = guard(app.check_install)
     api.presets = guard(app.presets)
     api.probes_run = guard(app.probes_run)
+    api.diagnose = guard(app.diagnose)
     api.probe_history = guard(app.probe_history)
     api.probe_groups = guard(app.probe_groups)
     api.probe_groups_add = guard(app.probe_groups_add)
