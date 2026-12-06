@@ -288,15 +288,17 @@ const AUTO_REASON = {
 
 function fmtMinutes(sec) {
   const m = Math.max(1, Math.round(sec / 60));
-  return m >= 60 ? `${Math.round(m / 60)} ч` : `${m} мин`;
+  return m >= 60 ? t("fmt.hours", { h: Math.round(m / 60) })
+    : t("fmt.minutes", { m: m });
 }
 
 function agoText(epoch) {
   const min = Math.max(0, Math.round((Date.now() / 1000 - epoch) / 60));
-  if (min < 1) return "только что";
-  if (min < 60) return `${min} мин назад`;
+  if (min < 1) return t("msg.just_now");
+  if (min < 60) return t("msg.N_min_ago", { m: min });
   const hours = Math.round(min / 60);
-  return hours < 48 ? `${hours} ч назад` : `${Math.round(hours / 24)} дн назад`;
+  return hours < 48 ? t("msg.N_hours_ago", { h: hours })
+    : t("msg.N_days_ago", { d: Math.round(hours / 24) });
 }
 
 function renderStrategy(st) {
@@ -305,7 +307,7 @@ function renderStrategy(st) {
   sel.innerHTML = list.length
     ? list.map((s) => `<option value="${escapeHtml(s.file)}">` +
                       `${escapeHtml(s.label)}</option>`).join("")
-    : `<option value="">нет стратегий</option>`;
+    : `<option value="">${escapeHtml(t("msg.no_strategies"))}</option>`;
   const active = list.find((s) => s.active);
   sel.value = active ? active.file : (st.strategy_file || "");
 
@@ -314,15 +316,16 @@ function renderStrategy(st) {
 
   const note = [];
   if (st.strategy_mode === "auto") {
-    note.push("авто: подбор при запуске и после проб с сбоями");
+    note.push(t("msg.strategy.auto_note"));
     if (st.auto_cooldown_left > 0) {
-      note.push(`следующий подбор через ${fmtMinutes(st.auto_cooldown_left)}`);
+      note.push(t("msg.strategy.next_pick",
+                  { when: fmtMinutes(st.auto_cooldown_left) }));
     }
   } else {
-    note.push("выбор вручную: стратегия сохраняется при смене пресета");
+    note.push(t("msg.strategy.manual_note"));
   }
   if (st.auto_last_strategy) {
-    note.push(`авто применяло ${labelOf(st.auto_last_strategy)}` +
+    note.push(t("msg.strategy.auto_applied", { label: labelOf(st.auto_last_strategy) }) +
               (st.auto_last_at ? ` · ${agoText(st.auto_last_at)}` : ""));
   }
   $("#strategy-note").textContent = note.join(" · ");
@@ -407,25 +410,24 @@ async function applyStrategy(file) {
   if (S.busy) return;
   const target = file || $("#strategy-select").value;
   if (!target) {
-    toast("Стратегия не выбрана", "err");
+    toast(t("msg.strat_not_selected"), "err");
     return;
   }
   const label = labelOf(target);
-  const ok = await confirmBox("Сменить стратегию",
-    `Служба zapret будет пересоздана со стратегией «${label}».\n` +
-    `Game Filter, IPSet и списки доменов останутся как сейчас.\n` +
-    `Discord и YouTube могут кратковременно прерываться.\n\nПродолжить?`);
+  const ok = await confirmBox(t("msg.change_strat.title"),
+    t("msg.change_strat.confirm", { label: label }));
   if (!ok) return;
 
-  setBusy(true, `ставлю стратегию ${label}…`);
+  setBusy(true, t("msg.change_strat.running", { label: label }));
   try {
     const res = await api().apply_strategy(target);
-    if (res && res.ok) toast(`Стратегия: ${label}`, "ok");
-    else toast("Ошибка: " + ((res && res.error) || "неизвестно"), "err");
+    if (res && res.ok) toast(t("msg.preset.strat_line", { strategy: label }), "ok");
+    else toast(t("err.error_prefix") +
+               ((res && res.error) || t("msg.unknown")), "err");
   } catch (e) {
-    toast("Ошибка: " + e, "err");
+    toast(t("err.error_prefix") + e, "err");
   } finally {
-    setBusy(false, "готов");
+    setBusy(false, t("msg.ready"));
     await refreshState();
   }
 }
@@ -434,10 +436,7 @@ async function toggleAutoMode() {
   const box = $("#auto-strategy");
   const want = box.checked ? "auto" : "manual";
   if (want === "auto") {
-    const ok = await confirmBox("Автоподбор стратегий",
-      "Diaspas будет проверять доступность сервисов при запуске и после проб\n" +
-      "с сбоями, перебирать стратегии и сам применит лучшую. Служба будет\n" +
-      "пересоздаваться. Подбор — не чаще одного раза в 30 минут.\n\nВключить?");
+    const ok = await confirmBox(t("msg.auto.title"), t("msg.auto.confirm"));
     if (!ok) {
       box.checked = false;
       return;
@@ -446,15 +445,16 @@ async function toggleAutoMode() {
   try {
     const res = await api().set_strategy_mode(want);
     if (!res || !res.ok) {
-      toast("Ошибка: " + ((res && res.error) || "неизвестно"), "err");
+      toast(t("err.error_prefix") +
+            ((res && res.error) || t("msg.unknown")), "err");
     }
   } catch (e) {
-    toast("Ошибка: " + e, "err");
+    toast(t("err.error_prefix") + e, "err");
   }
   await refreshState();
 }
 
-async function runAuto(label = "автоподбор стратегии…") {
+async function runAuto(label = t("msg.auto.running")) {
   if (S.busy || S.autoRunning) return null;
   S.autoRunning = true;
   setBusy(true, label);
@@ -465,18 +465,20 @@ async function runAuto(label = "автоподбор стратегии…") {
       $("#select-table tbody").innerHTML = res.results.map(rowHtml).join("");
     }
     if (!res || !res.ok) {
-      toast("Авто: " + ((res && res.error) || "не удалось запустить"), "err");
+      toast(t("err.auto_prefix") +
+            ((res && res.error) || t("msg.cant_start")), "err");
     } else if (res.applied) {
-      toast(`Авто: применена ${res.label || labelOf(res.best)}`, "ok");
+      toast(t("msg.auto.applied", { label: res.label || labelOf(res.best) }), "ok");
     } else {
-      toast("Авто: " + (AUTO_REASON[res.reason] || res.reason || "без изменений"), "");
+      toast(t("err.auto_prefix") +
+            tx(AUTO_REASON[res.reason] || res.reason || t("msg.auto.no_changes")), "");
     }
     return res;
   } catch (e) {
-    toast("Ошибка автоподбора: " + e, "err");
+    toast(t("err.auto_error") + e, "err");
   } finally {
     S.autoRunning = false;
-    setBusy(false, "готов");
+    setBusy(false, t("msg.ready"));
     await refreshState();
   }
 }
@@ -545,7 +547,7 @@ function renderStrategies(st) {
   sel.innerHTML = "";
   if (!st || !st.ok || !st.items || !st.items.length) {
     const opt = document.createElement("option");
-    opt.textContent = st && st.ok ? "нет стратегий" : "папка zapret не найдена";
+    opt.textContent = st && st.ok ? t("msg.no_strategies") : t("msg.no_zapret_dir");
     opt.value = "";
     sel.appendChild(opt);
     $("#btn-apply-strategy").classList.add("hidden");
@@ -560,7 +562,7 @@ function renderStrategies(st) {
     opt.value = name;
     // bat из чужого релиза: подпись вместо неожиданной ошибки при применении
     opt.textContent = labelOf(name) +
-      (mismatched.has(name) ? " — не для этой версии" : "");
+      (mismatched.has(name) ? " — " + t("msg.not_for_version") : "");
     sel.appendChild(opt);
   });
   // подсвечиваем ФАКТИЧЕСКУЮ стратегию службы, а не обещание пресета:
@@ -571,13 +573,13 @@ function renderStrategies(st) {
     ? "win-bundle (preset*.cmd)" : "Flowseal (general*.bat)";
   $("#strategy-layout").textContent = layout;
   $("#strategy-current").textContent = st.current_strategy
-    ? `сейчас: ${labelOf(st.current_strategy)}` : "";
+    ? t("msg.strategy.current", { label: labelOf(st.current_strategy) }) : "";
   const bestBox = $("#strategy-best");
   if (st.best) {
     const ago = fmtAge(st.best_age);
     bestBox.textContent = st.best_stale
-      ? `последний подбор: ${labelOf(st.best)} · ${ago} назад — устарел, стоит перебрать`
-      : `последний подбор: ${labelOf(st.best)} · ${ago} назад`;
+      ? t("msg.strategy.best_stale", { label: labelOf(st.best), ago: ago })
+      : t("msg.strategy.best", { label: labelOf(st.best), ago: ago });
   } else {
     bestBox.textContent = "";
   }
@@ -625,7 +627,7 @@ function renderYoutubeWs(ws) {
     .forEach((mode) => {
       const opt = document.createElement("option");
       opt.value = mode;
-      opt.textContent = WS_LABELS[mode] || mode;
+      opt.textContent = tx(WS_LABELS[mode] || mode);
       sel.appendChild(opt);
     });
   sel.value = ws.mode || "disabled";
@@ -639,14 +641,14 @@ async function changeYoutubeWs(ev) {
   const mode = sel.value;
   const res = await api().set_youtube_ws(mode).catch((e) => ({ ok: false, error: String(e) }));
   if (!res || !res.ok) {
-    toast("YouTube WS: " + ((res && res.error) || "ошибка"), "err");
+    toast("YouTube WS: " + ((res && res.error) || t("msg.error_word")), "err");
     renderYoutubeWs(S.strategies && S.strategies.youtube_ws);
     return;
   }
   if (S.strategies && S.strategies.youtube_ws) {
     S.strategies.youtube_ws.mode = mode;
   }
-  toast("YouTube WS: " + (WS_LABELS[mode] || mode), "ok");
+  toast("YouTube WS: " + tx(WS_LABELS[mode] || mode), "ok");
   await refreshStrategies();
 }
 
@@ -677,30 +679,31 @@ async function loadStrategyDetail(name) {
     const res = await api().strategy_detail(name);
     if (!res || !res.ok) {
       box.classList.remove("hidden");
-      box.textContent = "разбор стратегии: " + ((res && res.error) || "нет ответа");
+      box.textContent = t("err.detail_prefix") +
+        ((res && res.error) || t("msg.no_answer"));
       return;
     }
     box.classList.remove("hidden");
     box.textContent = strategyDetailText(res);
   } catch (e) {
     box.classList.remove("hidden");
-    box.textContent = "разбор стратегии не получился: " + e;
+    box.textContent = t("err.detail_error") + e;
   }
 }
 
 function strategyDetailText(res) {
   const d = res.detail || {};
   const parts = [];
-  if (!d.ok) return "не разбирается: " + (d.error || "ошибка");
+  if (!d.ok) return t("msg.detail.unparsable") + (d.error || t("msg.error_word"));
   if (d.applies === false) {
-    parts.push(`не для этой версии: файл зовёт ${d.exe}`);
+    parts.push(t("msg.detail.not_for_version", { exe: d.exe }));
   }
   if (d.headline && d.headline.length) parts.push(d.headline.join(" "));
   const diff = res.diff || {};
   if (diff.unknown_baseline) {
-    parts.push("служба не отвечает — сравнить не с чем");
+    parts.push(t("msg.detail.no_baseline"));
   } else if (diff.same) {
-    parts.push("отличий от текущей нет");
+    parts.push(t("msg.detail.no_diff"));
   } else {
     if (diff.added && diff.added.length) parts.push("+ " + diff.added.join(" "));
     if (diff.removed && diff.removed.length) parts.push("- " + diff.removed.join(" "));
@@ -709,11 +712,10 @@ function strategyDetailText(res) {
   if (res.best) {
     const ago = fmtAge(res.best_age);
     parts.push(res.best_stale
-      ? `последний подбор устарел (${ago} назад): ` +
-        `${labelOf(res.best)} — стоит перебрать`
-      : `подобранная перебором: ${labelOf(res.best)} (${ago} назад)`);
+      ? t("msg.detail.best_stale", { ago: ago, label: labelOf(res.best) })
+      : t("msg.detail.best", { label: labelOf(res.best), ago: ago }));
   }
-  parts.push(`${d.size} байт, ${d.features.count} флагов`);
+  parts.push(t("msg.detail.size", { size: d.size, flags: d.features.count }));
   return parts.join("\n");
 }
 
@@ -722,32 +724,37 @@ async function tryChosenStrategy() {
   const chosen = $("#strategy-select").value;
   const key = strategyTargetKey();
   if (!chosen || !key || key === "off") return;
-  const okBox = await confirmBox("Проба стратегии",
-    `Служба будет переустановлена на «${labelOf(chosen)}», пробы сравнят` +
-    ` обход, затем вернётся прежнее состояние.\n\nПробовать?`);
+  const okBox = await confirmBox(t("msg.try.title"),
+    t("msg.try.confirm", { label: labelOf(chosen) }));
   if (!okBox) return;
-  setBusy(true, `пробую ${labelOf(chosen)}…`);
+  setBusy(true, t("msg.try.running", { label: labelOf(chosen) }));
   try {
     const res = await api().try_strategy(key, chosen);
     if (!res || !res.ok) {
-      toast("Проба: " + ((res && res.error) || "не удалось"), "err");
+      toast(t("err.probe_prefix") +
+            ((res && res.error) || t("msg.cant")), "err");
       if (res && res.restored === false) {
-        toast("Прежнее состояние НЕ восстановлено — нажмите «Обновить»" +
-              " и примените пресет", "err");
+        toast(t("msg.try.not_restored"), "err");
       }
     } else {
       const b = res.before || {}, a = res.after || {};
-      toast(`${labelOf(chosen)}: ${b.count}/${b.total} → ${a.count}/${a.total}` +
-            (res.better ? " — лучше" : " — не лучше"), res.better ? "ok" : "");
+      const score = t("msg.try.score", {
+        label: labelOf(chosen),
+        b1: b.count, b2: b.total, a1: a.count, a2: a.total,
+      });
+      toast(score + (res.better ? t("msg.try.better") : t("msg.try.not_better")),
+            res.better ? "ok" : "");
       $("#strategy-detail").textContent =
-        `проба: было ${b.count}/${b.total} (${b.state}), стало ` +
-        `${a.count}/${a.total} (${a.state}); прежнее восстановлено ` +
-        (res.restored ? "да" : "НЕТ — примените пресет вручную");
+        t("msg.try.detail", {
+          b1: b.count, b2: b.total, bs: b.state,
+          a1: a.count, a2: a.total, as: a.state,
+        }) + " " +
+        (res.restored ? t("msg.try.restored_yes") : t("msg.try.restored_no"));
     }
   } catch (e) {
-    toast("Ошибка пробы: " + e, "err");
+    toast(t("err.probe_error") + e, "err");
   } finally {
-    setBusy(false, "готов");
+    setBusy(false, t("msg.ready"));
     await refreshState();
     await refreshStrategies();
   }
@@ -855,37 +862,39 @@ async function applyChosenStrategy() {
   if (!chosen) return;
   const key = strategyTargetKey();
   if (!key || key === "off") {
-    toast("Выберите пресет — стратегия привязывается к нему", "");
+    toast(t("msg.need_preset"), "");
     return;
   }
   const p = S.presets.find((x) => x.key === key);
   const title = p ? p.title : key;
-  const okBox = await confirmBox("Применение стратегии",
-    `Пресет «${title}» будет применён со стратегией «${labelOf(chosen)}».\n` +
-    `Стратегия запомнится для этого пресета в этой установке.\n` +
-    `После применения обход проверится пробами; если он пропадёт — ` +
-    `автоматически вернётся прежнее состояние.\n\nПродолжить?`);
+  const okBox = await confirmBox(t("msg.apply_strat.title"),
+    t("msg.apply_strat.confirm", { title: title, label: labelOf(chosen) }));
   if (!okBox) return;
-  setBusy(true, `применяю ${labelOf(chosen)}…`);
+  setBusy(true, t("msg.apply_strat.running", { label: labelOf(chosen) }));
   try {
     // verify=true: проверка пробами с откатом — смена стратегии опаснее,
     // чем применение пресета с его базовой стратегией
     const res = await api().apply_preset(key, chosen, true);
     if (res && res.ok) {
-      const b = res.before || {}, a = res.after || {};
-      const verdict = a.total ? ` обход: ${a.count}/${a.total}` : "";
-      toast(`Пресет «${title}» со стратегией ${labelOf(chosen)} применён` + verdict, "ok");
+      const a = res.after || {};
+      const verdict = a.total
+        ? " " + t("msg.apply_strat.verdict", { count: a.count, total: a.total })
+        : "";
+      toast(t("msg.apply_strat.applied", { title: title, label: labelOf(chosen) }) +
+            verdict, "ok");
     } else if (res && res.rolled_back) {
       const b = res.before || {}, a = res.after || {};
-      toast(`Обход пропал (${b.count}/${b.total} → 0/${a.total}) — возвращено ` +
-            `прежнее состояние${res.restore_ok ? "" : ", возврат НЕ удался"}`, "err");
+      toast(t("msg.apply_strat.rolled_back",
+               { b1: b.count, b2: b.total, a2: a.total }) +
+            (res.restore_ok ? "" : t("msg.apply_strat.restore_failed")), "err");
     } else {
-      toast("Ошибка: " + ((res && res.error) || "неизвестно"), "err");
+      toast(t("err.error_prefix") +
+            ((res && res.error) || t("msg.unknown")), "err");
     }
   } catch (e) {
-    toast("Ошибка: " + e, "err");
+    toast(t("err.error_prefix") + e, "err");
   } finally {
-    setBusy(false, "готов");
+    setBusy(false, t("msg.ready"));
     await refreshState();
     await refreshStrategies();
     await refreshVersions();
@@ -898,19 +907,19 @@ async function saveChosenStrategy() {
   const chosen = $("#strategy-select").value;
   const key = strategyTargetKey();
   if (!chosen || !key || key === "off") return;
-  setBusy(true, "запоминаю стратегию…");
+  setBusy(true, t("msg.save_strat.running"));
   try {
     const res = await api().set_preset_strategy(key, chosen);
     if (res && res.ok) {
-      toast(`Для пресета запомнена стратегия ${labelOf(chosen)} — ` +
-            `применится при следующем применении пресета`, "ok");
+      toast(t("msg.save_strat.saved", { label: labelOf(chosen) }), "ok");
     } else {
-      toast("Ошибка: " + ((res && res.error) || "неизвестно"), "err");
+      toast(t("err.error_prefix") +
+            ((res && res.error) || t("msg.unknown")), "err");
     }
   } catch (e) {
-    toast("Ошибка: " + e, "err");
+    toast(t("err.error_prefix") + e, "err");
   } finally {
-    setBusy(false, "готов");
+    setBusy(false, t("msg.ready"));
     await refreshPresets();
     await refreshStrategies();
   }
@@ -922,30 +931,30 @@ async function takeBestStrategy() {
   const key = strategyTargetKey();
   if (!best) return;
   if (!key || key === "off") {
-    toast("Выберите пресет — стратегия привязывается к нему", "");
+    toast(t("msg.need_preset"), "");
     return;
   }
   const p = S.presets.find((x) => x.key === key);
-  const okBox = await confirmBox("Применение рекомендации",
-    `Применить к пресету «${p ? p.title : key}» стратегию ` +
-    `«${labelOf(best)}» из перебора?`);
+  const okBox = await confirmBox(t("msg.take_best.title"),
+    t("msg.take_best.confirm",
+      { title: p ? p.title : key, label: labelOf(best) }));
   if (!okBox) return;
-  setBusy(true, `применяю ${labelOf(best)}…`);
+  setBusy(true, t("msg.apply_strat.running", { label: labelOf(best) }));
   try {
     const res = await api().apply_preset(key, best, true);
     if (res && res.ok) {
-      toast(`Стратегия ${labelOf(best)} применена`, "ok");
+      toast(t("msg.take_best.applied", { label: labelOf(best) }), "ok");
       $("#btn-take-best").classList.add("hidden");
     } else if (res && res.rolled_back) {
-      toast("Обход пропал после применения рекомендации — возвращено " +
-            "прежнее состояние", "err");
+      toast(t("msg.take_best.rolled_back"), "err");
     } else {
-      toast("Ошибка: " + ((res && res.error) || "неизвестно"), "err");
+      toast(t("err.error_prefix") +
+            ((res && res.error) || t("msg.unknown")), "err");
     }
   } catch (e) {
-    toast("Ошибка: " + e, "err");
+    toast(t("err.error_prefix") + e, "err");
   } finally {
-    setBusy(false, "готов");
+    setBusy(false, t("msg.ready"));
     await refreshState();
     await refreshStrategies();
     await refreshPresets();
@@ -1729,9 +1738,9 @@ async function runAb() {
 /* ── автоподбор ──────────────────────────────────────────────── */
 function renderSelectProgress(p) {
   const total = p.total || 0, done = p.done || 0;
-  const kind = p.auto ? "авто" : "перебор";
+  const kind = p.auto ? t("ui.select.kind_auto") : t("ui.select.kind_manual");
   const text = `${kind} ${done}/${total}` +
-    (p.best ? ` · лучшая ${labelOf(p.best)}` : "");
+    (p.best ? t("msg.select.best_short", { label: labelOf(p.best) }) : "");
   $("#select-progress").textContent = text;
   $("#select-bar").style.width = total ? `${done * 100 / total}%` : "0%";
   renderSelectRows(p.results, p.best);
@@ -1788,16 +1797,12 @@ function rowHtml(r) {
 
 async function runSelect(failedOnly) {
   if (S.busy) return;
-  const title = failedOnly ? "Повтор перебора" : "Перебор стратегий";
-  const msg = failedOnly
-    ? "Будут перебраны только стратегии без полного обхода; служба снова будет " +
-      "пересоздаваться для каждой. Продолжить?"
-    : "Служба zapret будет пересоздаваться для каждой стратегии; Discord и YouTube " +
-      "могут кратковременно прерываться. Продолжить?";
+  const title = failedOnly ? t("ui.select.repeat") : t("ui.select.title");
+  const msg = failedOnly ? t("msg.select.failed_confirm") : t("msg.select.confirm");
   const ok = await confirmBox(title, msg);
   if (!ok) return;
 
-  setBusy(true, "перебор стратегий…");
+  setBusy(true, t("msg.select.running"));
   $("#btn-select-cancel").disabled = false;
   $("#btn-select-failed").disabled = true;
   $("#select-best").classList.add("hidden");
@@ -1805,30 +1810,33 @@ async function runSelect(failedOnly) {
     const res = failedOnly ? await api().select_run(null, true)
       : await api().select_run();
     if (!res || !res.ok) {
-      toast("Перебор: " + ((res && res.error) || "не удалось запустить"), "err");
+      toast(t("err.select_prefix") +
+            ((res && res.error) || t("msg.cant_start")), "err");
     } else {
       renderSelectRows(res.results, res.best);
       $("#select-bar").style.width = "100%";
-      const best = res.best ? labelOf(res.best) : "не подобрана";
+      const best = res.best ? labelOf(res.best) : t("msg.select.none");
       $("#select-best").classList.remove("hidden");
-      $("#select-best").textContent = `★ Рекомендуемая стратегия: ${best}` +
-        (res.early ? "" : ` (перебрано ${res.done || 0}/${res.total || 0})`);
+      $("#select-best").textContent =
+        t("msg.select.recommended", { best: best }) +
+        (res.early ? "" : t("msg.select.tried",
+                            { done: res.done || 0, total: res.total || 0 }));
       // рекомендация должна применяться, а не только отображаться
       S.lastSelectBest = res.best || null;
       if (res.best) {
         $("#btn-take-best").classList.remove("hidden");
-        $("#btn-take-best").textContent = `★ Взять ${best}`;
+        $("#btn-take-best").textContent = t("msg.select.take_best", { best: best });
       }
-      toast(`Лучшая стратегия: ${best}`, "ok");
+      toast(t("msg.select.best", { best: best }), "ok");
       S.lastSelect = res;
       // повтор имеет смысл только при проваленных строках
       const failed = (res.results || []).filter((r) => r.state !== "full");
       $("#btn-select-failed").disabled = failed.length === 0;
     }
   } catch (e) {
-    toast("Ошибка перебора: " + e, "err");
+    toast(t("err.select_error") + e, "err");
   } finally {
-    setBusy(false, "готов");
+    setBusy(false, t("msg.ready"));
     $("#btn-select-cancel").disabled = true;
     await refreshState();
   }
@@ -1847,10 +1855,10 @@ function labelOf(file) {
 /* Возраст подбора человеческим языком - для пометки «подобран давно». */
 function fmtAge(sec) {
   const s = Math.max(0, Math.round(Number(sec) || 0));
-  if (s < 90) return `${s} с`;
-  if (s < 5400) return `${Math.round(s / 60)} мин`;
-  if (s < 129600) return `${Math.round(s / 3600)} ч`;
-  return `${Math.round(s / 86400)} дн`;
+  if (s < 90) return t("fmt.seconds", { s: s });
+  if (s < 5400) return t("fmt.minutes", { m: Math.round(s / 60) });
+  if (s < 129600) return t("fmt.hours", { h: Math.round(s / 3600) });
+  return t("fmt.days", { d: Math.round(s / 86400) });
 }
 
 /* ── журнал ──────────────────────────────────────────────────── */

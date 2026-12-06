@@ -1,0 +1,1924 @@
+{
+ "cancelOperation": [
+  {
+   "line": 163,
+   "fn": "cancelOperation",
+   "text": "отмена запрошена — дождитесь точки остановки",
+   "tpl": false
+  },
+  {
+   "line": 164,
+   "fn": "cancelOperation",
+   "text": "сейчас нет операции, которую можно отменить",
+   "tpl": false
+  },
+  {
+   "line": 166,
+   "fn": "cancelOperation",
+   "text": "Ошибка отмены: ",
+   "tpl": false
+  }
+ ],
+ "renderState": [
+  {
+   "line": 188,
+   "fn": "renderState",
+   "text": "Обход работает",
+   "tpl": false
+  },
+  {
+   "line": 191,
+   "fn": "renderState",
+   "text": "Служба остановлена",
+   "tpl": false
+  },
+  {
+   "line": 194,
+   "fn": "renderState",
+   "text": "Служба не установлена",
+   "tpl": false
+  },
+  {
+   "line": 196,
+   "fn": "renderState",
+   "text": "Папка релиза",
+   "tpl": false
+  },
+  {
+   "line": 196,
+   "fn": "renderState",
+   "text": "Папка из автопоиска (старая установка)",
+   "tpl": false
+  },
+  {
+   "line": 197,
+   "fn": "renderState",
+   "text": "${src}: ${st.zapret_dir} — пресет ещё не применён",
+   "tpl": true
+  },
+  {
+   "line": 199,
+   "fn": "renderState",
+   "text": "Папка zapret не найдена",
+   "tpl": false
+  },
+  {
+   "line": 200,
+   "fn": "renderState",
+   "text": "Скачай последний релиз или укажи папку вручную",
+   "tpl": false
+  },
+  {
+   "line": 206,
+   "fn": "renderState",
+   "text": "работает",
+   "tpl": false
+  },
+  {
+   "line": 206,
+   "fn": "renderState",
+   "text": "остановлена",
+   "tpl": false
+  },
+  {
+   "line": 206,
+   "fn": "renderState",
+   "text": "нет службы",
+   "tpl": false
+  },
+  {
+   "line": 213,
+   "fn": "renderState",
+   "text": "работает",
+   "tpl": false
+  },
+  {
+   "line": 213,
+   "fn": "renderState",
+   "text": "остановлена",
+   "tpl": false
+  },
+  {
+   "line": 213,
+   "fn": "renderState",
+   "text": "не установлена",
+   "tpl": false
+  },
+  {
+   "line": 215,
+   "fn": "renderState",
+   "text": " · авто",
+   "tpl": false
+  },
+  {
+   "line": 216,
+   "fn": "renderState",
+   "text": "не распознан",
+   "tpl": false
+  },
+  {
+   "line": 218,
+   "fn": "renderState",
+   "text": "папка не найдена",
+   "tpl": false
+  },
+  {
+   "line": 232,
+   "fn": "renderState",
+   "text": "Скачать последний релиз",
+   "tpl": false
+  },
+  {
+   "line": 234,
+   "fn": "renderState",
+   "text": "нет папки zapret — скачай релиз или укажи папку вручную",
+   "tpl": false
+  }
+ ],
+ "name": [
+  {
+   "line": 238,
+   "fn": "name",
+   "text": "Создать службу — «${name}»",
+   "tpl": true
+  },
+  {
+   "line": 238,
+   "fn": "name",
+   "text": "Создать службу",
+   "tpl": false
+  },
+  {
+   "line": 240,
+   "fn": "name",
+   "text": "папка релиза на месте — осталось создать службу",
+   "tpl": false
+  },
+  {
+   "line": 242,
+   "fn": "name",
+   "text": "Восстановить после перезапуска",
+   "tpl": false
+  },
+  {
+   "line": 244,
+   "fn": "name",
+   "text": "служба работает, но пресет не распознан — состояние синхронизируется",
+   "tpl": false
+  },
+  {
+   "line": 250,
+   "fn": "name",
+   "text": "Запустить обход — «${p.title}»",
+   "tpl": true
+  },
+  {
+   "line": 253,
+   "fn": "name",
+   "text": "служба остановлена — применение пресета запустит её",
+   "tpl": false
+  },
+  {
+   "line": 255,
+   "fn": "name",
+   "text": "обход работает — действий не требуется",
+   "tpl": false
+  },
+  {
+   "line": 281,
+   "fn": "name",
+   "text": "режим выключен",
+   "tpl": false
+  },
+  {
+   "line": 282,
+   "fn": "name",
+   "text": "всё отвечает — менять нечего",
+   "tpl": false
+  },
+  {
+   "line": 283,
+   "fn": "name",
+   "text": "подбор был недавно — пауза",
+   "tpl": false
+  },
+  {
+   "line": 284,
+   "fn": "name",
+   "text": "пресет «Выкл»: обход выключен намеренно",
+   "tpl": false
+  },
+  {
+   "line": 285,
+   "fn": "name",
+   "text": "полной стратегии не найдено — оставляю текущую",
+   "tpl": false
+  },
+  {
+   "line": 286,
+   "fn": "name",
+   "text": "лучшая стратегия уже активна",
+   "tpl": false
+  }
+ ],
+ "renderTray": [
+  {
+   "line": 361,
+   "fn": "renderTray",
+   "text": "Окно скрыто",
+   "tpl": false
+  },
+  {
+   "line": 361,
+   "fn": "renderTray",
+   "text": "Скрыть окно",
+   "tpl": false
+  },
+  {
+   "line": 364,
+   "fn": "renderTray",
+   "text": "выключен",
+   "tpl": false
+  },
+  {
+   "line": 365,
+   "fn": "renderTray",
+   "text": "вкл",
+   "tpl": false
+  },
+  {
+   "line": 365,
+   "fn": "renderTray",
+   "text": "вкл, иконка не поднялась",
+   "tpl": false
+  },
+  {
+   "line": 369,
+   "fn": "renderTray",
+   "text": "иконка в трее: меню меняет пресет и стратегию, обход не выключается",
+   "tpl": false
+  },
+  {
+   "line": 370,
+   "fn": "renderTray",
+   "text": "трей включён, но иконка не поднялась (нет интерактивного десктопа)",
+   "tpl": false
+  },
+  {
+   "line": 371,
+   "fn": "renderTray",
+   "text": "трей выключен: закрытие окна выходит из приложения",
+   "tpl": false
+  }
+ ],
+ "setTray": [
+  {
+   "line": 376,
+   "fn": "setTray",
+   "text": "включаю трей…",
+   "tpl": false
+  },
+  {
+   "line": 376,
+   "fn": "setTray",
+   "text": "выключаю трей…",
+   "tpl": false
+  },
+  {
+   "line": 380,
+   "fn": "setTray",
+   "text": "Трей включён",
+   "tpl": false
+  },
+  {
+   "line": 380,
+   "fn": "setTray",
+   "text": "Трей выключен",
+   "tpl": false
+  },
+  {
+   "line": 382,
+   "fn": "setTray",
+   "text": "Трей: ",
+   "tpl": false
+  },
+  {
+   "line": 382,
+   "fn": "setTray",
+   "text": "не удалось",
+   "tpl": false
+  },
+  {
+   "line": 386,
+   "fn": "setTray",
+   "text": "Ошибка: ",
+   "tpl": false
+  },
+  {
+   "line": 389,
+   "fn": "setTray",
+   "text": "готов",
+   "tpl": false
+  }
+ ],
+ "hideWindow": [
+  {
+   "line": 399,
+   "fn": "hideWindow",
+   "text": "Окно скрыто — открывай двойным кликом по иконке трея",
+   "tpl": false
+  },
+  {
+   "line": 401,
+   "fn": "hideWindow",
+   "text": "Скрыть не удалось: ",
+   "tpl": false
+  },
+  {
+   "line": 401,
+   "fn": "hideWindow",
+   "text": "нет трея",
+   "tpl": false
+  },
+  {
+   "line": 405,
+   "fn": "hideWindow",
+   "text": "Ошибка: ",
+   "tpl": false
+  }
+ ],
+ "createService": [
+  {
+   "line": 489,
+   "fn": "createService",
+   "text": "Выберите пресет в разделе «Пресеты»",
+   "tpl": false
+  },
+  {
+   "line": 493,
+   "fn": "createService",
+   "text": "Создать службу",
+   "tpl": false
+  },
+  {
+   "line": 494,
+   "fn": "createService",
+   "text": "Папка релиза на месте, но служба zapret не установлена.\\n\\n",
+   "tpl": false
+  },
+  {
+   "line": 495,
+   "fn": "createService",
+   "text": "Применить пресет «${p.title}» со стратегией ${strat}? ",
+   "tpl": true
+  },
+  {
+   "line": 496,
+   "fn": "createService",
+   "text": "Он создаст службу и включит обход.",
+   "tpl": false
+  }
+ ],
+ "restoreAfterRestart": [
+  {
+   "line": 505,
+   "fn": "restoreAfterRestart",
+   "text": "Выберите пресет в разделе «Пресеты»",
+   "tpl": false
+  },
+  {
+   "line": 508,
+   "fn": "restoreAfterRestart",
+   "text": "Восстановить после перезапуска",
+   "tpl": false
+  },
+  {
+   "line": 509,
+   "fn": "restoreAfterRestart",
+   "text": "Служба запущена, но Diaspas не распознал текущий пресет\\n",
+   "tpl": false
+  },
+  {
+   "line": 510,
+   "fn": "restoreAfterRestart",
+   "text": "(правки через service.bat или автозапуск после перезагрузки).\\n\\n",
+   "tpl": false
+  },
+  {
+   "line": 511,
+   "fn": "restoreAfterRestart",
+   "text": "Применить пресет «${p.title}» для синхронизации состояния?",
+   "tpl": true
+  }
+ ],
+ "refreshVersions": [
+  {
+   "line": 524,
+   "fn": "refreshVersions",
+   "text": "Ошибка: ",
+   "tpl": false
+  }
+ ],
+ "refreshStrategies": [
+  {
+   "line": 538,
+   "fn": "refreshStrategies",
+   "text": "Ошибка: ",
+   "tpl": false
+  }
+ ],
+ "strategyTargetKey": [
+  {
+   "line": 613,
+   "fn": "strategyTargetKey",
+   "text": "выключен",
+   "tpl": false
+  },
+  {
+   "line": 614,
+   "fn": "strategyTargetKey",
+   "text": "fake — фейк + disorder",
+   "tpl": false
+  },
+  {
+   "line": 615,
+   "fn": "strategyTargetKey",
+   "text": "disorder (по умолчанию)",
+   "tpl": false
+  }
+ ],
+ "key": [
+  {
+   "line": 768,
+   "fn": "key",
+   "text": "Нет текущего пресета для экспорта",
+   "tpl": false
+  },
+  {
+   "line": 772,
+   "fn": "key",
+   "text": "Экспорт: ",
+   "tpl": false
+  },
+  {
+   "line": 772,
+   "fn": "key",
+   "text": "не удалось",
+   "tpl": false
+  },
+  {
+   "line": 777,
+   "fn": "key",
+   "text": "Связка скопирована в буфер обмена",
+   "tpl": false
+  },
+  {
+   "line": 779,
+   "fn": "key",
+   "text": "Экспорт связки",
+   "tpl": false
+  },
+  {
+   "line": 779,
+   "fn": "key",
+   "text": "Сохраните текст:",
+   "tpl": false
+  },
+  {
+   "line": 782,
+   "fn": "key",
+   "text": "Ошибка экспорта: ",
+   "tpl": false
+  }
+ ],
+ "importPresetBundle": [
+  {
+   "line": 798,
+   "fn": "importPresetBundle",
+   "text": "Импорт связки",
+   "tpl": false
+  },
+  {
+   "line": 799,
+   "fn": "importPresetBundle",
+   "text": "Вставьте json связки (title обязателен). Стратегия проверяется по ",
+   "tpl": false
+  },
+  {
+   "line": 800,
+   "fn": "importPresetBundle",
+   "text": "этой установке: чужой файл не запишется.",
+   "tpl": false
+  }
+ ],
+ "runSelfUpdate": [
+  {
+   "line": 831,
+   "fn": "runSelfUpdate",
+   "text": "проверяю обновление Diaspas…",
+   "tpl": false
+  },
+  {
+   "line": 835,
+   "fn": "runSelfUpdate",
+   "text": "Обновление: ",
+   "tpl": false
+  },
+  {
+   "line": 835,
+   "fn": "runSelfUpdate",
+   "text": "не удалось",
+   "tpl": false
+  },
+  {
+   "line": 844,
+   "fn": "runSelfUpdate",
+   "text": "Обновление Diaspas",
+   "tpl": false
+  },
+  {
+   "line": 847,
+   "fn": "runSelfUpdate",
+   "text": "обновляю Diaspas…",
+   "tpl": false
+  },
+  {
+   "line": 850,
+   "fn": "runSelfUpdate",
+   "text": "Обновление: ",
+   "tpl": false
+  },
+  {
+   "line": 850,
+   "fn": "runSelfUpdate",
+   "text": "не удалось",
+   "tpl": false
+  },
+  {
+   "line": 854,
+   "fn": "runSelfUpdate",
+   "text": "Ошибка обновления: ",
+   "tpl": false
+  },
+  {
+   "line": 856,
+   "fn": "runSelfUpdate",
+   "text": "готов",
+   "tpl": false
+  }
+ ],
+ "listReleases": [
+  {
+   "line": 967,
+   "fn": "listReleases",
+   "text": "запрашиваю список версий у GitHub…",
+   "tpl": false
+  },
+  {
+   "line": 975,
+   "fn": "listReleases",
+   "text": "готов",
+   "tpl": false
+  },
+  {
+   "line": 978,
+   "fn": "listReleases",
+   "text": "Ошибка: ",
+   "tpl": false
+  },
+  {
+   "line": 978,
+   "fn": "listReleases",
+   "text": "нет связи с GitHub",
+   "tpl": false
+  }
+ ],
+ "renderRepoSelect": [
+  {
+   "line": 1009,
+   "fn": "renderRepoSelect",
+   "text": " — офлайн-кэш",
+   "tpl": false
+  }
+ ],
+ "renderReleaseTable": [
+  {
+   "line": 1023,
+   "fn": "renderReleaseTable",
+   "text": "ветка",
+   "tpl": false
+  },
+  {
+   "line": 1024,
+   "fn": "renderReleaseTable",
+   "text": "${(e.size / 1048576).toFixed(1)} МБ",
+   "tpl": true
+  },
+  {
+   "line": 1031,
+   "fn": "renderReleaseTable",
+   "text": "data-tag=\"${escapeHtml(e.tag)}\">Скачать</button></td>",
+   "tpl": true
+  }
+ ],
+ "downloadChosen": [
+  {
+   "line": 1040,
+   "fn": "downloadChosen",
+   "text": "Скачивание версии",
+   "tpl": false
+  },
+  {
+   "line": 1041,
+   "fn": "downloadChosen",
+   "text": "Скачать ${short} ${tag}?\\n\\nВерсия установится РЯДОМ с текущими, ",
+   "tpl": true
+  },
+  {
+   "line": 1042,
+   "fn": "downloadChosen",
+   "text": "затем её можно сделать активной. Пресет будет применён к ней, ",
+   "tpl": false
+  },
+  {
+   "line": 1043,
+   "fn": "downloadChosen",
+   "text": "а после проверки обхода можно переключиться обратно.",
+   "tpl": false
+  },
+  {
+   "line": 1045,
+   "fn": "downloadChosen",
+   "text": "скачиваю ${short} ${tag}…",
+   "tpl": true
+  },
+  {
+   "line": 1049,
+   "fn": "downloadChosen",
+   "text": "Установлена версия ${tag}",
+   "tpl": true
+  },
+  {
+   "line": 1055,
+   "fn": "downloadChosen",
+   "text": "Ошибка: ",
+   "tpl": false
+  },
+  {
+   "line": 1055,
+   "fn": "downloadChosen",
+   "text": "неизвестно",
+   "tpl": false
+  },
+  {
+   "line": 1058,
+   "fn": "downloadChosen",
+   "text": "Ошибка: ",
+   "tpl": false
+  },
+  {
+   "line": 1060,
+   "fn": "downloadChosen",
+   "text": "готов",
+   "tpl": false
+  }
+ ],
+ "renderVersions": [
+  {
+   "line": 1074,
+   "fn": "renderVersions",
+   "text": "нет установленных версий",
+   "tpl": false
+  },
+  {
+   "line": 1081,
+   "fn": "renderVersions",
+   "text": "● активная",
+   "tpl": false
+  },
+  {
+   "line": 1082,
+   "fn": "renderVersions",
+   "text": " (повреждена)",
+   "tpl": false
+  },
+  {
+   "line": 1103,
+   "fn": "renderVersions",
+   "text": "для этой версии подобрана стратегия: ${labelOf(v.best_strategy)}",
+   "tpl": true
+  }
+ ],
+ "switchVersion": [
+  {
+   "line": 1112,
+   "fn": "switchVersion",
+   "text": "Переключение версии",
+   "tpl": false
+  },
+  {
+   "line": 1113,
+   "fn": "switchVersion",
+   "text": "Активной станет версия «${name}».\\n",
+   "tpl": true
+  },
+  {
+   "line": 1114,
+   "fn": "switchVersion",
+   "text": "Служба zapret будет переустановлена на её папку с текущим пресетом.\\n",
+   "tpl": false
+  },
+  {
+   "line": 1115,
+   "fn": "switchVersion",
+   "text": "Прежняя версия сохранится для отката.\\n\\nПродолжить?",
+   "tpl": false
+  },
+  {
+   "line": 1117,
+   "fn": "switchVersion",
+   "text": "переключение на ${name}…",
+   "tpl": true
+  },
+  {
+   "line": 1121,
+   "fn": "switchVersion",
+   "text": "Активная версия: ${name}",
+   "tpl": true
+  },
+  {
+   "line": 1123,
+   "fn": "switchVersion",
+   "text": "Ошибка: ",
+   "tpl": false
+  },
+  {
+   "line": 1123,
+   "fn": "switchVersion",
+   "text": "неизвестно",
+   "tpl": false
+  },
+  {
+   "line": 1126,
+   "fn": "switchVersion",
+   "text": "Ошибка: ",
+   "tpl": false
+  },
+  {
+   "line": 1128,
+   "fn": "switchVersion",
+   "text": "готов",
+   "tpl": false
+  }
+ ],
+ "rollbackVersion": [
+  {
+   "line": 1141,
+   "fn": "rollbackVersion",
+   "text": "Откат версии",
+   "tpl": false
+  },
+  {
+   "line": 1142,
+   "fn": "rollbackVersion",
+   "text": "Вернуться на «${name}»? Служба будет переустановлена на её папку.",
+   "tpl": true
+  },
+  {
+   "line": 1144,
+   "fn": "rollbackVersion",
+   "text": "откат на ${name}…",
+   "tpl": true
+  },
+  {
+   "line": 1147,
+   "fn": "rollbackVersion",
+   "text": "Откат выполнен: ${name}",
+   "tpl": true
+  },
+  {
+   "line": 1148,
+   "fn": "rollbackVersion",
+   "text": "Ошибка: ",
+   "tpl": false
+  },
+  {
+   "line": 1148,
+   "fn": "rollbackVersion",
+   "text": "неизвестно",
+   "tpl": false
+  },
+  {
+   "line": 1150,
+   "fn": "rollbackVersion",
+   "text": "Ошибка: ",
+   "tpl": false
+  },
+  {
+   "line": 1152,
+   "fn": "rollbackVersion",
+   "text": "готов",
+   "tpl": false
+  }
+ ],
+ "removeVersion": [
+  {
+   "line": 1165,
+   "fn": "removeVersion",
+   "text": "Удаление версии",
+   "tpl": false
+  },
+  {
+   "line": 1166,
+   "fn": "removeVersion",
+   "text": "Удалить «${name}» и её файлы с диска? Действие необратимо.",
+   "tpl": true
+  },
+  {
+   "line": 1170,
+   "fn": "removeVersion",
+   "text": "Версия ${name} удалена",
+   "tpl": true
+  },
+  {
+   "line": 1171,
+   "fn": "removeVersion",
+   "text": "Ошибка: ",
+   "tpl": false
+  },
+  {
+   "line": 1171,
+   "fn": "removeVersion",
+   "text": "неизвестно",
+   "tpl": false
+  },
+  {
+   "line": 1173,
+   "fn": "removeVersion",
+   "text": "Ошибка: ",
+   "tpl": false
+  }
+ ],
+ "offerStale": [
+  {
+   "line": 1182,
+   "fn": "offerStale",
+   "text": "Очистка старых версий",
+   "tpl": false
+  },
+  {
+   "line": 1183,
+   "fn": "offerStale",
+   "text": "Установлено версий больше лимита. Удалить старые: ${names}?\\n",
+   "tpl": true
+  },
+  {
+   "line": 1184,
+   "fn": "offerStale",
+   "text": "Активная и откатная версии не удаляются.",
+   "tpl": false
+  },
+  {
+   "line": 1189,
+   "fn": "offerStale",
+   "text": "Ошибка: ",
+   "tpl": false
+  },
+  {
+   "line": 1189,
+   "fn": "offerStale",
+   "text": "неизвестно",
+   "tpl": false
+  },
+  {
+   "line": 1193,
+   "fn": "offerStale",
+   "text": "Старые версии удалены",
+   "tpl": false
+  }
+ ],
+ "checkUpdate": [
+  {
+   "line": 1198,
+   "fn": "checkUpdate",
+   "text": "проверяю обновления на GitHub…",
+   "tpl": false
+  },
+  {
+   "line": 1203,
+   "fn": "checkUpdate",
+   "text": "готов",
+   "tpl": false
+  },
+  {
+   "line": 1206,
+   "fn": "checkUpdate",
+   "text": "Ошибка: ",
+   "tpl": false
+  },
+  {
+   "line": 1206,
+   "fn": "checkUpdate",
+   "text": "нет связи с GitHub",
+   "tpl": false
+  },
+  {
+   "line": 1210,
+   "fn": "checkUpdate",
+   "text": "Активная версия ${res.current || \"?\"} — актуальна",
+   "tpl": true
+  }
+ ],
+ "updateLatest": [
+  {
+   "line": 1217,
+   "fn": "updateLatest",
+   "text": "Обновление zapret",
+   "tpl": false
+  },
+  {
+   "line": 1218,
+   "fn": "updateLatest",
+   "text": "Доступна версия ${tag}.\\n\\nНовая версия установится РЯДОМ со старой, ",
+   "tpl": true
+  },
+  {
+   "line": 1219,
+   "fn": "updateLatest",
+   "text": "затем пресет применится к ней и обход будет проверен. ",
+   "tpl": false
+  },
+  {
+   "line": 1220,
+   "fn": "updateLatest",
+   "text": "Если проверка не пройдёт — произойдёт автоматический откат.\\n\\n",
+   "tpl": false
+  },
+  {
+   "line": 1221,
+   "fn": "updateLatest",
+   "text": "Обновить?",
+   "tpl": false
+  },
+  {
+   "line": 1223,
+   "fn": "updateLatest",
+   "text": "обновление до ${tag}…",
+   "tpl": true
+  },
+  {
+   "line": 1227,
+   "fn": "updateLatest",
+   "text": "Уже актуальная версия",
+   "tpl": false
+  },
+  {
+   "line": 1229,
+   "fn": "updateLatest",
+   "text": "Обновлено до ${res.tag}: обход проверен",
+   "tpl": true
+  },
+  {
+   "line": 1232,
+   "fn": "updateLatest",
+   "text": "Обновление отменено: ${res.error || \"обход сломался\"} — ",
+   "tpl": true
+  },
+  {
+   "line": 1233,
+   "fn": "updateLatest",
+   "text": "выполнено откат",
+   "tpl": false
+  },
+  {
+   "line": 1235,
+   "fn": "updateLatest",
+   "text": "Ошибка: ",
+   "tpl": false
+  },
+  {
+   "line": 1235,
+   "fn": "updateLatest",
+   "text": "неизвестно",
+   "tpl": false
+  },
+  {
+   "line": 1238,
+   "fn": "updateLatest",
+   "text": "Ошибка: ",
+   "tpl": false
+  },
+  {
+   "line": 1240,
+   "fn": "updateLatest",
+   "text": "готов",
+   "tpl": false
+  }
+ ],
+ "checkInstall": [
+  {
+   "line": 1249,
+   "fn": "checkInstall",
+   "text": "проверяю файлы установки…",
+   "tpl": false
+  },
+  {
+   "line": 1254,
+   "fn": "checkInstall",
+   "text": "готов",
+   "tpl": false
+  },
+  {
+   "line": 1257,
+   "fn": "checkInstall",
+   "text": "Ошибка: ",
+   "tpl": false
+  },
+  {
+   "line": 1257,
+   "fn": "checkInstall",
+   "text": "папка не найдена",
+   "tpl": false
+  },
+  {
+   "line": 1261,
+   "fn": "checkInstall",
+   "text": "Версия ${res.version} цела: все файлы на месте",
+   "tpl": true
+  },
+  {
+   "line": 1266,
+   "fn": "checkInstall",
+   "text": "Повреждённая установка",
+   "tpl": false
+  },
+  {
+   "line": 1267,
+   "fn": "checkInstall",
+   "text": "Отсутствуют файлы (${res.missing.length}):\\n${list}\\n\\n",
+   "tpl": true
+  },
+  {
+   "line": 1268,
+   "fn": "checkInstall",
+   "text": "Восстановить из архива этой же версии из кэша?",
+   "tpl": false
+  },
+  {
+   "line": 1270,
+   "fn": "checkInstall",
+   "text": "восстанавливаю файлы…",
+   "tpl": false
+  },
+  {
+   "line": 1273,
+   "fn": "checkInstall",
+   "text": "Восстановлено файлов: ${r2.restored}",
+   "tpl": true
+  },
+  {
+   "line": 1274,
+   "fn": "checkInstall",
+   "text": "Ошибка: ",
+   "tpl": false
+  },
+  {
+   "line": 1274,
+   "fn": "checkInstall",
+   "text": "архив не найден",
+   "tpl": false
+  },
+  {
+   "line": 1276,
+   "fn": "checkInstall",
+   "text": "Ошибка: ",
+   "tpl": false
+  },
+  {
+   "line": 1278,
+   "fn": "checkInstall",
+   "text": "готов",
+   "tpl": false
+  }
+ ],
+ "refreshState": [
+  {
+   "line": 1286,
+   "fn": "refreshState",
+   "text": "не удалось прочитать состояние: ",
+   "tpl": false
+  }
+ ],
+ "refreshPresets": [
+  {
+   "line": 1337,
+   "fn": "refreshPresets",
+   "text": "Не удалось обновить пресеты: ",
+   "tpl": false
+  }
+ ],
+ "presetAction": [
+  {
+   "line": 1352,
+   "fn": "presetAction",
+   "text": "дублирую пресет…",
+   "tpl": false
+  },
+  {
+   "line": 1365,
+   "fn": "presetAction",
+   "text": "готов",
+   "tpl": false
+  },
+  {
+   "line": 1373,
+   "fn": "presetAction",
+   "text": "удаляю пресет…",
+   "tpl": false
+  },
+  {
+   "line": 1377,
+   "fn": "presetAction",
+   "text": "Пресет удалён",
+   "tpl": false
+  },
+  {
+   "line": 1386,
+   "fn": "presetAction",
+   "text": "готов",
+   "tpl": false
+  }
+ ],
+ "addOpt": [
+  {
+   "line": 1424,
+   "fn": "addOpt",
+   "text": "выкл (пресет без обхода)",
+   "tpl": false
+  }
+ ],
+ "savePresetEditor": [
+  {
+   "line": 1452,
+   "fn": "savePresetEditor",
+   "text": "сохраняю пресет…",
+   "tpl": false
+  },
+  {
+   "line": 1469,
+   "fn": "savePresetEditor",
+   "text": "готов",
+   "tpl": false
+  }
+ ],
+ "applyPreset": [
+  {
+   "line": 1505,
+   "fn": "applyPreset",
+   "text": "готов",
+   "tpl": false
+  }
+ ],
+ "renderProbes": [
+  {
+   "line": 1529,
+   "fn": "renderProbes",
+   "text": "<span class='muted'>нет данных</span>",
+   "tpl": false
+  },
+  {
+   "line": 1546,
+   "fn": "renderProbes",
+   "text": "<tr><td colspan='5' class='muted'>нет данных</td></tr>",
+   "tpl": false
+  }
+ ],
+ "runProbes": [
+  {
+   "line": 1551,
+   "fn": "runProbes",
+   "text": "проверяю целевые сервисы…",
+   "tpl": false
+  },
+  {
+   "line": 1557,
+   "fn": "runProbes",
+   "text": "пробы: ${report.count}/${report.total}",
+   "tpl": true
+  },
+  {
+   "line": 1559,
+   "fn": "runProbes",
+   "text": "Ошибка проб: ",
+   "tpl": false
+  },
+  {
+   "line": 1561,
+   "fn": "runProbes",
+   "text": "готов",
+   "tpl": false
+  }
+ ],
+ "runDiagnose": [
+  {
+   "line": 1569,
+   "fn": "runDiagnose",
+   "text": "диагностика…",
+   "tpl": false
+  },
+  {
+   "line": 1574,
+   "fn": "runDiagnose",
+   "text": "Диагностика: ",
+   "tpl": false
+  },
+  {
+   "line": 1574,
+   "fn": "runDiagnose",
+   "text": "нет ответа",
+   "tpl": false
+  },
+  {
+   "line": 1580,
+   "fn": "runDiagnose",
+   "text": "с прошлого замера: ",
+   "tpl": false
+  },
+  {
+   "line": 1585,
+   "fn": "runDiagnose",
+   "text": "Диагностика: ",
+   "tpl": false
+  },
+  {
+   "line": 1587,
+   "fn": "runDiagnose",
+   "text": "готов",
+   "tpl": false
+  }
+ ],
+ "refreshHistory": [
+  {
+   "line": 1605,
+   "fn": "refreshHistory",
+   "text": "История недоступна: ",
+   "tpl": false
+  }
+ ],
+ "renderHistory": [
+  {
+   "line": 1612,
+   "fn": "renderHistory",
+   "text": "<tr><td colspan='5' class='muted'>нет замеров</td></tr>",
+   "tpl": false
+  }
+ ],
+ "refreshUserGroups": [
+  {
+   "line": 1642,
+   "fn": "refreshUserGroups",
+   "text": "<span class='muted'>своих групп нет — встроенные: ",
+   "tpl": false
+  },
+  {
+   "line": 1645,
+   "fn": "refreshUserGroups",
+   "text": "Группы пробы не прочитаны: ",
+   "tpl": false
+  }
+ ],
+ "addProbeTarget": [
+  {
+   "line": 1652,
+   "fn": "addProbeTarget",
+   "text": "Нужны имя группы и адрес",
+   "tpl": false
+  },
+  {
+   "line": 1656,
+   "fn": "addProbeTarget",
+   "text": "Цель добавлена в «${name}»",
+   "tpl": true
+  },
+  {
+   "line": 1660,
+   "fn": "addProbeTarget",
+   "text": "Добавление: ",
+   "tpl": false
+  },
+  {
+   "line": 1660,
+   "fn": "addProbeTarget",
+   "text": "не удалось",
+   "tpl": false
+  },
+  {
+   "line": 1663,
+   "fn": "addProbeTarget",
+   "text": "Ошибка добавления: ",
+   "tpl": false
+  }
+ ],
+ "removeProbeGroup": [
+  {
+   "line": 1669,
+   "fn": "removeProbeGroup",
+   "text": "Укажите имя группы",
+   "tpl": false
+  },
+  {
+   "line": 1670,
+   "fn": "removeProbeGroup",
+   "text": "Удаление группы пробы",
+   "tpl": false
+  },
+  {
+   "line": 1671,
+   "fn": "removeProbeGroup",
+   "text": "Убрать пользовательскую группу «${name}» со всеми её целями?",
+   "tpl": true
+  },
+  {
+   "line": 1676,
+   "fn": "removeProbeGroup",
+   "text": "Группа «${name}» удалена",
+   "tpl": true
+  },
+  {
+   "line": 1679,
+   "fn": "removeProbeGroup",
+   "text": "Удаление: ",
+   "tpl": false
+  },
+  {
+   "line": 1679,
+   "fn": "removeProbeGroup",
+   "text": "не удалось",
+   "tpl": false
+  },
+  {
+   "line": 1682,
+   "fn": "removeProbeGroup",
+   "text": "Ошибка удаления: ",
+   "tpl": false
+  },
+  {
+   "line": 1687,
+   "fn": "removeProbeGroup",
+   "text": "авто: подбираю стратегию после сбоя…",
+   "tpl": false
+  },
+  {
+   "line": 1693,
+   "fn": "removeProbeGroup",
+   "text": "✓ работает только с обходом — DPI блокирует",
+   "tpl": false
+  },
+  {
+   "line": 1694,
+   "fn": "removeProbeGroup",
+   "text": "✗ ломает сам обход — домен в исключения",
+   "tpl": false
+  },
+  {
+   "line": 1695,
+   "fn": "removeProbeGroup",
+   "text": "~ отвечает в обоих случаях",
+   "tpl": false
+  },
+  {
+   "line": 1696,
+   "fn": "removeProbeGroup",
+   "text": "~ обход не требуется",
+   "tpl": false
+  },
+  {
+   "line": 1697,
+   "fn": "removeProbeGroup",
+   "text": "✗ не отвечает и без обхода — нужна другая стратегия",
+   "tpl": false
+  },
+  {
+   "line": 1698,
+   "fn": "removeProbeGroup",
+   "text": "✗ не отвечает в обоих случаях — блокировка выше обхода",
+   "tpl": false
+  }
+ ],
+ "runAb": [
+  {
+   "line": 1704,
+   "fn": "runAb",
+   "text": "A/B-тест",
+   "tpl": false
+  },
+  {
+   "line": 1705,
+   "fn": "runAb",
+   "text": "Группа «${group}»: служба zapret будет остановлена и запущена заново.\\nПродолжить?",
+   "tpl": true
+  },
+  {
+   "line": 1708,
+   "fn": "runAb",
+   "text": "A/B-тест группы ${group}…",
+   "tpl": true
+  },
+  {
+   "line": 1712,
+   "fn": "runAb",
+   "text": "замер с обходом → остановка → замер без обхода…",
+   "tpl": false
+  },
+  {
+   "line": 1717,
+   "fn": "runAb",
+   "text": "Ошибка: ",
+   "tpl": false
+  },
+  {
+   "line": 1717,
+   "fn": "runAb",
+   "text": "неизвестно",
+   "tpl": false
+  },
+  {
+   "line": 1725,
+   "fn": "runAb",
+   "text": "с обходом: ${res.with ? res.with.count + \"/\" + res.with.total : \"—\"} · ",
+   "tpl": true
+  },
+  {
+   "line": 1726,
+   "fn": "runAb",
+   "text": "без обхода: ${res.without ? res.without.count + \"/\" + res.without.total : \"—\"}\\n",
+   "tpl": true
+  },
+  {
+   "line": 1731,
+   "fn": "runAb",
+   "text": "Ошибка: ",
+   "tpl": false
+  },
+  {
+   "line": 1733,
+   "fn": "runAb",
+   "text": "готов",
+   "tpl": false
+  }
+ ],
+ "installRelease": [
+  {
+   "line": 1894,
+   "fn": "installRelease",
+   "text": "Скачать последний релиз",
+   "tpl": false
+  },
+  {
+   "line": 1895,
+   "fn": "installRelease",
+   "text": "zip будет скачан с GitHub (Flowseal/zapret-discord-youtube) и распакован ",
+   "tpl": false
+  },
+  {
+   "line": 1896,
+   "fn": "installRelease",
+   "text": "в %LOCALAPPDATA%\\\\Diaspas\\\\zapret. LICENSE.txt из архива сохраняется.\\n\\nПродолжить?",
+   "tpl": false
+  },
+  {
+   "line": 1898,
+   "fn": "installRelease",
+   "text": "скачиваю релиз…",
+   "tpl": false
+  },
+  {
+   "line": 1902,
+   "fn": "installRelease",
+   "text": "Релиз установлен: ",
+   "tpl": false
+  },
+  {
+   "line": 1912,
+   "fn": "installRelease",
+   "text": "Теперь примените пресет — он создаст службу",
+   "tpl": false
+  },
+  {
+   "line": 1917,
+   "fn": "installRelease",
+   "text": "Ошибка: ",
+   "tpl": false
+  },
+  {
+   "line": 1917,
+   "fn": "installRelease",
+   "text": "неизвестно",
+   "tpl": false
+  },
+  {
+   "line": 1920,
+   "fn": "installRelease",
+   "text": "Ошибка: ",
+   "tpl": false
+  },
+  {
+   "line": 1922,
+   "fn": "installRelease",
+   "text": "готов",
+   "tpl": false
+  }
+ ],
+ "pickDir": [
+  {
+   "line": 1933,
+   "fn": "pickDir",
+   "text": "Папка zapret: ",
+   "tpl": false
+  },
+  {
+   "line": 1936,
+   "fn": "pickDir",
+   "text": "Ошибка: ",
+   "tpl": false
+  }
+ ],
+ "renderVersion": [
+  {
+   "line": 1960,
+   "fn": "renderVersion",
+   "text": "${label} · бета",
+   "tpl": true
+  },
+  {
+   "line": 1963,
+   "fn": "renderVersion",
+   "text": "Собрано из тега ${label} (числовая версия ${v.version})",
+   "tpl": true
+  },
+  {
+   "line": 1964,
+   "fn": "renderVersion",
+   "text": "Собрано не из тега: числовая версия ${v.version}",
+   "tpl": true
+  },
+  {
+   "line": 1982,
+   "fn": "renderVersion",
+   "text": "Язык: ",
+   "tpl": false
+  },
+  {
+   "line": 1982,
+   "fn": "renderVersion",
+   "text": "не удалось",
+   "tpl": false
+  },
+  {
+   "line": 1984,
+   "fn": "renderVersion",
+   "text": "Язык: ",
+   "tpl": false
+  },
+  {
+   "line": 2043,
+   "fn": "renderVersion",
+   "text": "Скопировано",
+   "tpl": false
+  },
+  {
+   "line": 2044,
+   "fn": "renderVersion",
+   "text": "Не удалось скопировать",
+   "tpl": false
+  }
+ ],
+ "lang": [
+  {
+   "line": 2086,
+   "fn": "lang",
+   "text": "готов",
+   "tpl": false
+  },
+  {
+   "line": 2094,
+   "fn": "lang",
+   "text": "авто: проверяю доступность при запуске…",
+   "tpl": false
+  },
+  {
+   "line": 2102,
+   "fn": "lang",
+   "text": "Ошибка инициализации: ",
+   "tpl": false
+  }
+ ],
+ "renderTg": [
+  {
+   "line": 2120,
+   "fn": "renderTg",
+   "text": "не установлено",
+   "tpl": false
+  },
+  {
+   "line": 2121,
+   "fn": "renderTg",
+   "text": "официальный релиз с проверкой sha256",
+   "tpl": false
+  },
+  {
+   "line": 2125,
+   "fn": "renderTg",
+   "text": "запущен, но порт молчит",
+   "tpl": false
+  },
+  {
+   "line": 2125,
+   "fn": "renderTg",
+   "text": "работает",
+   "tpl": false
+  },
+  {
+   "line": 2127,
+   "fn": "renderTg",
+   "text": " принимает соединения",
+   "tpl": false
+  },
+  {
+   "line": 2130,
+   "fn": "renderTg",
+   "text": "установлено, не запущено",
+   "tpl": false
+  },
+  {
+   "line": 2135,
+   "fn": "renderTg",
+   "text": " · ссылка готова",
+   "tpl": false
+  },
+  {
+   "line": 2135,
+   "fn": "renderTg",
+   "text": " · секрета нет",
+   "tpl": false
+  },
+  {
+   "line": 2138,
+   "fn": "renderTg",
+   "text": "да · клиентов ${tg.clients}",
+   "tpl": true
+  },
+  {
+   "line": 2138,
+   "fn": "renderTg",
+   "text": "нет клиентов",
+   "tpl": false
+  },
+  {
+   "line": 2139,
+   "fn": "renderTg",
+   "text": "вкл",
+   "tpl": false
+  },
+  {
+   "line": 2139,
+   "fn": "renderTg",
+   "text": "выкл",
+   "tpl": false
+  },
+  {
+   "line": 2140,
+   "fn": "renderTg",
+   "text": "добавлены",
+   "tpl": false
+  },
+  {
+   "line": 2140,
+   "fn": "renderTg",
+   "text": "не добавлены",
+   "tpl": false
+  },
+  {
+   "line": 2142,
+   "fn": "renderTg",
+   "text": "Автозапуск: ",
+   "tpl": false
+  },
+  {
+   "line": 2142,
+   "fn": "renderTg",
+   "text": "вкл",
+   "tpl": false
+  },
+  {
+   "line": 2142,
+   "fn": "renderTg",
+   "text": "выкл",
+   "tpl": false
+  },
+  {
+   "line": 2144,
+   "fn": "renderTg",
+   "text": "Telegram-домены: ",
+   "tpl": false
+  },
+  {
+   "line": 2144,
+   "fn": "renderTg",
+   "text": "вкл",
+   "tpl": false
+  },
+  {
+   "line": 2144,
+   "fn": "renderTg",
+   "text": "выкл",
+   "tpl": false
+  },
+  {
+   "line": 2149,
+   "fn": "renderTg",
+   "text": "онлайн",
+   "tpl": false
+  },
+  {
+   "line": 2149,
+   "fn": "renderTg",
+   "text": "офлайн",
+   "tpl": false
+  },
+  {
+   "line": 2152,
+   "fn": "renderTg",
+   "text": "чужая копия процесса: ",
+   "tpl": false
+  },
+  {
+   "line": 2155,
+   "fn": "renderTg",
+   "text": "конфиг не найден — запустите прокси один раз",
+   "tpl": false
+  }
+ ],
+ "tgCall": [
+  {
+   "line": 2164,
+   "fn": "tgCall",
+   "text": "не удалось",
+   "tpl": false
+  }
+ ],
+ "tgRefresh": [
+  {
+   "line": 2178,
+   "fn": "tgRefresh",
+   "text": "устанавливаю TgWsProxy…",
+   "tpl": false
+  },
+  {
+   "line": 2182,
+   "fn": "tgRefresh",
+   "text": "обновлён",
+   "tpl": false
+  },
+  {
+   "line": 2182,
+   "fn": "tgRefresh",
+   "text": "установлен",
+   "tpl": false
+  },
+  {
+   "line": 2187,
+   "fn": "tgRefresh",
+   "text": "готов",
+   "tpl": false
+  },
+  {
+   "line": 2195,
+   "fn": "tgRefresh",
+   "text": "Доступна версия ",
+   "tpl": false
+  },
+  {
+   "line": 2196,
+   "fn": "tgRefresh",
+   "text": " (стоит ",
+   "tpl": false
+  },
+  {
+   "line": 2196,
+   "fn": "tgRefresh",
+   "text": "нет",
+   "tpl": false
+  },
+  {
+   "line": 2198,
+   "fn": "tgRefresh",
+   "text": "Установлена последняя версия (",
+   "tpl": false
+  },
+  {
+   "line": 2216,
+   "fn": "tgRefresh",
+   "text": "Ссылка скопирована — вставьте в «Избранное» Telegram",
+   "tpl": false
+  },
+  {
+   "line": 2218,
+   "fn": "tgRefresh",
+   "text": "Скопируйте ссылку:",
+   "tpl": false
+  },
+  {
+   "line": 2226,
+   "fn": "tgRefresh",
+   "text": "Диалог подключения открыт — подтвердите в Telegram",
+   "tpl": false
+  },
+  {
+   "line": 2227,
+   "fn": "tgRefresh",
+   "text": "Диалог открыт, но прокси не запущен — сначала «Запустить»",
+   "tpl": false
+  },
+  {
+   "line": 2235,
+   "fn": "tgRefresh",
+   "text": "Подключено: клиентов ${res.clients}",
+   "tpl": true
+  },
+  {
+   "line": 2238,
+   "fn": "tgRefresh",
+   "text": "Клиентов нет — Telegram не подключён к прокси",
+   "tpl": false
+  },
+  {
+   "line": 2250,
+   "fn": "tgRefresh",
+   "text": "dc_ip исправлен (оставлен DC 4)",
+   "tpl": false
+  },
+  {
+   "line": 2251,
+   "fn": "tgRefresh",
+   "text": "dc_ip уже в норме",
+   "tpl": false
+  },
+  {
+   "line": 2256,
+   "fn": "tgRefresh",
+   "text": "обновляю список zapret…",
+   "tpl": false
+  },
+  {
+   "line": 2261,
+   "fn": "tgRefresh",
+   "text": "готов",
+   "tpl": false
+  }
+ ],
+ "warmupPrivileges": [
+  {
+   "line": 2278,
+   "fn": "warmupPrivileges",
+   "text": "Права администратора",
+   "tpl": false
+  },
+  {
+   "line": 2279,
+   "fn": "warmupPrivileges",
+   "text": "Подтвердить?",
+   "tpl": false
+  },
+  {
+   "line": 2281,
+   "fn": "warmupPrivileges",
+   "text": "Отклонено: UAC потребуется при операциях",
+   "tpl": false
+  },
+  {
+   "line": 2284,
+   "fn": "warmupPrivileges",
+   "text": "регистрирую служебную задачу…",
+   "tpl": false
+  },
+  {
+   "line": 2288,
+   "fn": "warmupPrivileges",
+   "text": "Готово: дальше операции без запросов прав",
+   "tpl": false
+  },
+  {
+   "line": 2290,
+   "fn": "warmupPrivileges",
+   "text": "Не подтверждено: операции будут спрашивать права",
+   "tpl": false
+  },
+  {
+   "line": 2293,
+   "fn": "warmupPrivileges",
+   "text": "готов",
+   "tpl": false
+  }
+ ]
+}
