@@ -274,16 +274,23 @@ if sys.platform == "win32":
     VK_RIGHT = win32.VK_RIGHT
 
     WS_POPUP = win32.WS_POPUP
+    WS_CAPTION = win32.WS_CAPTION
+    WS_BORDER = win32.WS_BORDER
+    GWL_STYLE = win32.GWL_STYLE
     WS_EX_TOPMOST = win32.WS_EX_TOPMOST
     WS_EX_TOOLWINDOW = win32.WS_EX_TOOLWINDOW
     WS_EX_LAYERED = win32.WS_EX_LAYERED
     WS_EX_NOACTIVATE = win32.WS_EX_NOACTIVATE
     LWA_ALPHA = win32.LWA_ALPHA
+    SWP_NOSIZE = win32.SWP_NOSIZE
+    SWP_NOMOVE = win32.SWP_NOMOVE
+    SWP_NOZORDER = win32.SWP_NOZORDER
+    SWP_FRAMECHANGED = win32.SWP_FRAMECHANGED
     SWP_NOACTIVATE = win32.SWP_NOACTIVATE
     SWP_SHOWWINDOW = win32.SWP_SHOWWINDOW
     HWND_TOPMOST = win32.HWND_TOPMOST
     DT_LEFT = win32.DT_LEFT
-    OPAQUE = win32.OPAQUE
+    TRANSPARENT = win32.TRANSPARENT
 
     TIMER_ANIM = win32.TIMER_ANIM
     TIMER_SUBMENU = win32.TIMER_SUBMENU
@@ -304,6 +311,22 @@ if sys.platform == "win32":
 
     def _signed_hi(value) -> int:
         return win32.signed_hi(value)
+
+    def _strip_frame(hwnd) -> None:
+        """Убрать заголовок и рамку у popup-окна.
+
+        `WS_POPUP` - это 0x00000000, тот же разряд, что `WS_OVERLAPPED`, и
+        Windows для style 0 рисует caption + рамку (проверено скриншотом:
+        полоса «Diaspas tray menu» и рамка 16x39). Снятием WS_CAPTION/WS_BORDER
+        и `SWP_FRAMECHANGED` client == window, поэтому геометрия строк
+        совпадает с реальным содержимым окна (иначе последние строки
+        обрезались, а щит не покрывал углы work-area).
+        """
+        style = user32.GetWindowLongW(hwnd, GWL_STYLE)
+        user32.SetWindowLongW(hwnd, GWL_STYLE, style & ~(WS_CAPTION | WS_BORDER))
+        user32.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE
+                            | SWP_NOZORDER)
 
     class _Menu:
         """Одно окно меню: строки, scroll, подсветка, дочернее подменю."""
@@ -347,7 +370,10 @@ if sys.platform == "win32":
                                                   self.max_h)),
                             self._brush("bg", BG))
             gdi32.SelectObject(dc, self.font)
-            gdi32.SetBkMode(dc, OPAQUE)
+            # TRANSPARENT: DrawText не закрашивает прямоугольник под текстом
+            # цветом фона DC (белым по умолчанию) - иначе над подсветкой
+            # строки появлялись белые поля (проверено скриншотом меню)
+            gdi32.SetBkMode(dc, TRANSPARENT)
             for i, r in visible_rows(self.lay, self.scroll, self.max_h):
                 row = self.lay.rows[i]
                 if row.kind == "sep":
@@ -424,9 +450,11 @@ if sys.platform == "win32":
             alpha = fade_alpha(self.elapsed, total)
             user32.SetLayeredWindowAttributes(self.hwnd, 0, alpha, LWA_ALPHA)
             offset = slide_offset(self.elapsed, total) if alpha < 255 else 0
-            user32.SetWindowPos(self.hwnd, VP(0), self.rect.x,
+            # без SWP_NOMOVE: позиция должна двигаться (0x0002 - это NOMOVE).
+            # Z-order не меняем каждый кадр: окно уже topmost
+            user32.SetWindowPos(self.hwnd, HWND_TOPMOST, self.rect.x,
                                 self.rect.y + offset, self.lay.width,
-                                self.max_h, SWP_NOACTIVATE)
+                                self.max_h, SWP_NOZORDER | SWP_NOACTIVATE)
             if alpha >= 255:
                 user32.KillTimer(self.hwnd, TIMER_ANIM)
 
@@ -641,11 +669,12 @@ if sys.platform == "win32":
             hwnd = user32.CreateWindowExW(
                 WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED
                 | (WS_EX_NOACTIVATE if is_submenu else 0),
-                self.MENU_CLASS, "Diaspas tray menu", WS_POPUP, 0, 0, 1, 1,
+                self.MENU_CLASS, None, WS_POPUP, 0, 0, 1, 1,
                 None, None, None, None)
             if not hwnd:
                 raise OSError(f"CreateWindowExW не вернул окно меню "
                               f"(err={kernel32.GetLastError()})")
+            _strip_frame(hwnd)
             dpi = _dpi_of(hwnd)
             font = gdi32.CreateFontW(-round_px(9, dpi), 0, 0, 0, 400, 0, 0,
                                     0, 0, 0, 0, 0, 0, "Segoe UI")
@@ -687,10 +716,11 @@ if sys.platform == "win32":
             self._register(self.SHIELD_CLASS)
             hwnd = user32.CreateWindowExW(
                 WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED
-                | WS_EX_NOACTIVATE, self.SHIELD_CLASS, "Diaspas tray shield",
+                | WS_EX_NOACTIVATE, self.SHIELD_CLASS, None,
                 WS_POPUP, work.x, work.y, work.w, work.h, None, None, None,
                 None)
             if not hwnd:
                 raise OSError("CreateWindowExW не вернул окно щита")
+            _strip_frame(hwnd)      # щит покрывает ровно work-area, без рамки
             user32.SetLayeredWindowAttributes(hwnd, 0, 1, LWA_ALPHA)
             self._shield = _ShieldWindow(self, hwnd)

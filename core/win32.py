@@ -137,17 +137,30 @@ else:
     TPM_BOTTOMALIGN = 0x0020
 
     WS_POPUP = 0x00000000
+    WS_OVERLAPPED = 0x00000000  # тот же разряд, что WS_POPUP: style 0 = рамка
+    WS_CAPTION = 0x00C00000     # и Windows для него рисует заголовок
+    WS_BORDER = 0x00800000      # popup снимает их (SWP_FRAMECHANGED)
     WS_EX_TOPMOST = 0x00000008
     WS_EX_TOOLWINDOW = 0x00000080
     WS_EX_LAYERED = 0x00080000
     WS_EX_NOACTIVATE = 0x02000000
+    GWL_STYLE = -16
+    GWL_EXSTYLE = -20
     LWA_ALPHA = 0x00000002
-    SWP_NOACTIVATE = 0x0002
+    # Флаги SetWindowPos по MSDN: 0x0002 - SWP_NOMOVE (не NOACTIVATE!),
+    # SWP_NOACTIVATE - 0x0010. Запись NOACTIVATE = 0x0002 делала каждый
+    # SetWindowPos «не двигать»: меню стояло в (0,0) при верном rect.
+    SWP_NOSIZE = 0x0001
+    SWP_NOMOVE = 0x0002
+    SWP_NOZORDER = 0x0004
+    SWP_FRAMECHANGED = 0x0020
+    SWP_NOACTIVATE = 0x0010
     SWP_SHOWWINDOW = 0x0040
     HWND_TOPMOST = VP(-1)
     MONITOR_WORKAREA = 0x0003
 
     DT_LEFT = 0x0000
+    TRANSPARENT = 1             # DrawText не рисует фон DC (белый по умолчанию)
     OPAQUE = 2
     MB_YESNO = 0x0004
     IDYES = 6
@@ -208,6 +221,11 @@ else:
     user32.SetWindowPos.restype = ctypes.c_bool
     user32.SetWindowPos.argtypes = [VP, VP, ctypes.c_int, ctypes.c_int,
                                     ctypes.c_int, ctypes.c_int, ctypes.c_uint]
+    # Стиль окна: LONG (32-бит), знаковый - Windows возвращает биты стиля так
+    user32.GetWindowLongW.restype = ctypes.c_long
+    user32.GetWindowLongW.argtypes = [VP, ctypes.c_int]
+    user32.SetWindowLongW.restype = ctypes.c_long
+    user32.SetWindowLongW.argtypes = [VP, ctypes.c_int, ctypes.c_long]
     user32.SetLayeredWindowAttributes.restype = ctypes.c_bool
     user32.SetLayeredWindowAttributes.argtypes = [VP, ctypes.c_uint,
                                                   ctypes.c_uint, ctypes.c_uint]

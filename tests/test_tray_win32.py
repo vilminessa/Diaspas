@@ -13,7 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from core import paths, tray  # noqa: E402
+from core import paths, tray, win32  # noqa: E402
 
 if sys.platform != "win32":
     pytest.skip("клей Win32 проверяется только на Windows", allow_module_level=True)
@@ -301,6 +301,27 @@ def test_button_message_constants_match_msdn():
     assert tray.NIN_SELECT == tray.WM_USER + 0
     assert tray.NIN_BALLOONUSERCLICK == tray.WM_USER + 5
     assert tray.NIN_BALLOONUSERCLICK != tray.WM_RBUTTONUP
+
+
+def test_window_position_flags_match_msdn():
+    """Флаги SetWindowPos и режим текста по MSDN.
+
+    SWP_NOACTIVATE записанный как 0x0002 - это SWP_NOMOVE: меню получало
+    «не двигать» и стояло в (0,0) при верно посчитанном rect. Bk-режим
+    OPAQUE рисует фон DC (белый по умолчанию) под текстом.
+    """
+    assert win32.SWP_NOSIZE == 0x0001
+    assert win32.SWP_NOMOVE == 0x0002
+    assert win32.SWP_NOZORDER == 0x0004
+    assert win32.SWP_FRAMECHANGED == 0x0020
+    assert win32.SWP_NOACTIVATE == 0x0010
+    assert win32.SWP_SHOWWINDOW == 0x0040
+    assert win32.SWP_NOACTIVATE != win32.SWP_NOMOVE
+    # WS_POPUP и WS_OVERLAPPED оба 0: style 0 даёт caption + border
+    assert win32.WS_POPUP == 0x00000000 == win32.WS_OVERLAPPED
+    assert win32.WS_CAPTION == 0x00C00000
+    assert win32.WS_BORDER == 0x00800000
+    assert win32.TRANSPARENT == 1 and win32.OPAQUE == 2
 
 
 def test_notify_icon_uses_classic_version():

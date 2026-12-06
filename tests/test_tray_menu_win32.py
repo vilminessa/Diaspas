@@ -51,7 +51,8 @@ class FakeUser32:
         self.timers: dict[tuple[int, int], int] = {}
         self.killed: list[tuple[int, int]] = []
         self.alpha: dict[int, int] = {}
-        self.pos: list[tuple[int, int, int, int, int]] = []
+        self.pos: list[tuple[int, int, int, int, int, int]] = []
+        self.styles: dict[int, int] = {}
         self.texts: list[str] = []
         self.fills = 0
         self.invalidated = 0
@@ -73,9 +74,17 @@ class FakeUser32:
         self.destroyed.append(int(hwnd))
         return True
 
-    def SetWindowPos(self, hwnd, _after, x, y, w, h, _flags):
-        self.pos.append((int(hwnd), x, y, w, h))
+    def SetWindowPos(self, hwnd, _after, x, y, w, h, flags):
+        self.pos.append((int(hwnd), x, y, w, h, int(flags)))
         return True
+
+    def GetWindowLongW(self, _hwnd, _index):
+        # style 0 = WS_OVERLAPPED: Windows для него возвращает caption+border
+        return win32.WS_CAPTION | win32.WS_BORDER
+
+    def SetWindowLongW(self, hwnd, _index, value):
+        self.styles[int(hwnd)] = int(value)
+        return 0
 
     def SetLayeredWindowAttributes(self, hwnd, _color, alpha, _flags):
         self.alpha[int(hwnd)] = alpha
@@ -148,6 +157,8 @@ class FakeGdi32:
         self.fonts = 0
         self.brushes = 0
         self.deleted = 0
+        self.bk_modes: list[int] = []
+        self.text_colors: list[int] = []
 
     def CreateFontW(self, *_a):
         self.fonts += 1
@@ -176,10 +187,12 @@ class FakeGdi32:
         arr[1] = 14
         return True
 
-    def SetTextColor(self, _dc, _color):
+    def SetTextColor(self, _dc, color):
+        self.text_colors.append(int(color))
         return 0
 
-    def SetBkMode(self, _dc, _mode):
+    def SetBkMode(self, _dc, mode):
+        self.bk_modes.append(int(mode))
         return 0
 
 
@@ -219,6 +232,20 @@ def test_open_creates_menu_and_shield_with_layered_alpha(monkeypatch):
     rect = h._root.rect
     assert rect.right <= 1920 and rect.bottom <= 1040
     assert rect.bottom <= 1000      # нижний край меню у курсора
+    # первый SetWindowPos, который реально двигает окно (не снятие рамки):
+    # SWP_NOACTIVATE = 0x0010, не 0x0002 (это SWP_NOMOVE - меню стояло в
+    # (0,0) при верном rect)
+    move = next(p for p in fake.pos
+                if p[0] == menu_hwnd and not p[5] & tray_menu.SWP_FRAMECHANGED)
+    assert move[1] == rect.x and move[2] == rect.y + tray_menu.slide_offset(0)
+    assert not move[5] & tray_menu.SWP_NOMOVE
+    assert move[5] & tray_menu.SWP_SHOWWINDOW
+    # заголовок/рамка сняты у обоих окон: style 0 = WS_OVERLAPPED, Windows
+    # добавляет caption, и последние строки меню обрезались бы
+    for hwnd in (menu_hwnd, shield_hwnd):
+        style = fake.styles[hwnd]
+        assert not style & win32.WS_CAPTION, hex(style)
+        assert not style & win32.WS_BORDER, hex(style)
 
 
 def test_paint_draws_every_item_row_once(monkeypatch):
@@ -230,10 +257,15 @@ def test_paint_draws_every_item_row_once(monkeypatch):
               if row.kind == "item"]
     drawn = [text for text in fake.texts if text in labels]
     assert drawn == labels, fake.texts
+    # фон под текстом не рисуется: OPAQUE использовал бы белый bk-цвет DC
+    # и дал белые поля над подсветкой строки (проверено скриншотом меню)
+    gdi = tray_menu.gdi32
+    assert gdi.bk_modes and set(gdi.bk_modes) == {win32.TRANSPARENT}
     # строки подменю помечены стрелкой; отметка активного пункта - в дочернем
     assert fake.texts.count("\u25b8") == 2
     assert "\u2713" not in fake.texts            # в корневом меню нет checked
     fake.texts.clear()
+    gdi.bk_modes.clear()
     menu.on_message(tray_menu.WM_TIMER, tray_menu.TIMER_SUBMENU, 0)   # hover? нет
     assert menu.child is None                    # таймер без hover ничего не открывает
     index = next(i for i, row in enumerate(menu.lay.rows) if row.submenu)
@@ -243,6 +275,7 @@ def test_paint_draws_every_item_row_once(monkeypatch):
     menu.child.on_message(tray_menu.WM_PAINT, 0, 0)
     assert "\u2713" in fake.texts                # активный пресет отмечен
     assert fake.texts.count("\u25b8") == 0       # в дочернем стрелок нет
+    assert set(gdi.bk_modes) == {win32.TRANSPARENT}
 
 
 def test_scroll_for_a_list_taller_than_the_screen(monkeypatch):
@@ -397,9 +430,17 @@ def test_animation_ticks_to_full_alpha_then_kills_timer(monkeypatch):
     assert fake.alpha[int(menu.hwnd)] == 255
     assert steps == sorted(steps)               # время растёт монотонно
     assert (int(menu.hwnd), tray_menu.TIMER_ANIM) in fake.killed
-    # финальная позиция - без смещения
-    assert fake.pos[-1][1:] == (menu.rect.x, menu.rect.y, menu.lay.width,
-                                menu.max_h)
+    # финальная позиция - без смещения, и без SWP_NOMOVE: иначе окно
+    # оставалось бы в (0,0) при верном rect (регрессия «меню в левом углу»)
+    hwnd = int(menu.hwnd)
+    assert fake.pos[-1][1:5] == (menu.rect.x, menu.rect.y, menu.lay.width,
+                                 menu.max_h)
+    flags = fake.pos[-1][5]
+    assert not flags & tray_menu.SWP_NOMOVE, hex(flags)
+    assert flags & tray_menu.SWP_NOZORDER      # Z-order не меняется каждый кадр
+    # снятие рамки (FRAMECHANGED) вправе ставить NOMOVE, остальные вызовы - нет
+    assert all(not p[5] & tray_menu.SWP_NOMOVE for p in fake.pos
+               if not p[5] & tray_menu.SWP_FRAMECHANGED)
 
 
 def test_close_all_destroys_every_window_and_restores_focus(monkeypatch):

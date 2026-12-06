@@ -146,6 +146,24 @@ Esc) требует foreground: меню берёт его и при закры�
 `TrackPopupMenuEx` с warning в журнал - та же мягкая деградация, что у
 NotifyIcon.
 
+Три ловушки этого окна, все подтверждены скриншотом (`PrintWindow`,
+`PW_RENDERFULLCONTENT`; `BitBlt` с экрана на DWM даёт чёрное):
+
+- **Стиль 0 - это `WS_OVERLAPPED`, не «без рамки».** `WS_POPUP` и
+  `WS_OVERLAPPED` оба 0x00000000, и Windows для style 0 рисует caption +
+  рамку (полоса с заголовком окна, 16x39 px). Тогда client-область меньше
+  окна: последние строки списка обрезались, а щит не покрывал углы work-area.
+  `_strip_frame` убирает `WS_CAPTION|WS_BORDER` из `GWL_STYLE` и вызывает
+  `SetWindowPos(..., SWP_FRAMECHANGED)`; после этого `GetClientRect` ==
+  `GetWindowRect`, и геометрия строк совпадает с содержимым.
+- **`SWP_NOACTIVATE` - 0x0010, а не 0x0002.** 0x0002 - это `SWP_NOMOVE`:
+  `SetWindowPos` возвращал True, размер применялся, позиция - нет, и меню
+  стояло в (0,0) при верно посчитанном `rect` (живой прогон: `GetWindowRect`
+  0,0 против курсора 1360,941).
+- **`SetBkMode(dc, OPAQUE)` рисует фон DC.** Он белый по умолчанию, поэтому
+  под каждой меткой (и под `✓`/`▸`) появлялось белое поле над подсветкой
+  строки. Текст пишется с `TRANSPARENT`: фон уже заполнен brush'ом `BG`.
+
 **Один Win32-клей (`core/win32.py`).** `ctypes.windll.user32` - общий объект:
 действуют `argtypes`, объявленные последним. Если каждый модуль объявляет свой
 `POINT`/`WNDCLASSEXW`, вызов чужого модуля падает с
