@@ -526,6 +526,27 @@ def is_active(timeout: float = 8.0) -> bool:
         return False
 
 
+def read_progress() -> dict | None:
+    """Свежий progress-*.json последнего перебора.
+
+    Нужен окну, открывшемуся ПОСЛЕ старта перебора: потребителя (который
+    держал result и слал события select_progress) уже нет, но карточка
+    «Перебор стратегий» должна показывать ход и давать «Отменить».
+    """
+    work = _work_dir()
+    try:
+        files = [p for p in work.glob("progress-*.json")
+                 if p.is_file()]
+        files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        return None
+    for path in files:
+        data = _read(path)
+        if data is not None:
+            return data
+    return None
+
+
 def _wait_result(work: Path, token: str, wait: float, log=None,
                  on_progress=None, restore: bool = False) -> dict | None:
     path = work / f"result-{token}.json"

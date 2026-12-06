@@ -183,3 +183,39 @@ def test_is_active_falls_back_to_fresh_runner_log(monkeypatch, tmp_path):
     work.mkdir(parents=True, exist_ok=True)
     (work / "runner.log").write_text("boot", encoding="ascii")
     assert autoselect.is_active() is True
+
+
+# -- H2: прогресс перебора, идущего без окна --------------------------------
+
+def test_read_progress_prefers_freshest(tmp_path, monkeypatch):
+    import json
+    import os
+    import time
+
+    monkeypatch.setattr(paths, "app_dir", lambda: tmp_path)
+    work = tmp_path / "service"
+    work.mkdir(parents=True, exist_ok=True)
+    old = work / "progress-111.json"
+    old.write_text(json.dumps({"done": 1, "total": 5}), encoding="utf-8")
+    new = work / "progress-222.json"
+    new.write_text(json.dumps({"done": 3, "total": 5}), encoding="utf-8")
+    past = time.time() - 100
+    os.utime(old, (past, past))
+    data = autoselect.read_progress()
+    assert data is not None and data["done"] == 3
+
+
+def test_read_progress_none_without_files(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "app_dir", lambda: tmp_path)
+    assert autoselect.read_progress() is None
+
+
+def test_select_active_and_progress_api(tmp_path, monkeypatch):
+    app, _ = make_app(tmp_path, monkeypatch)
+    monkeypatch.setattr(autoselect, "is_active", lambda timeout=8.0: True)
+    assert app.select_active() == {"ok": True, "active": True}
+    monkeypatch.setattr(autoselect, "read_progress",
+                        lambda: {"done": 2, "total": 5})
+    assert app.select_progress_now() == {
+        "ok": True, "active": True,
+        "progress": {"done": 2, "total": 5}}

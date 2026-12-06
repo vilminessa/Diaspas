@@ -1267,6 +1267,16 @@ class App:
         self.log("info", "перебор: запрошена отмена")
         return {"ok": True}
 
+    def select_active(self) -> dict:
+        """Идёт ли перебор прямо сейчас (для окна, открытого позже)."""
+        return {"ok": True, "active": autoselect.is_active()}
+
+    def select_progress_now(self) -> dict:
+        """Прогресс идущего перебора из файла (события уже никто не шлёт)."""
+        return {"ok": True,
+                "active": autoselect.is_active(),
+                "progress": autoselect.read_progress()}
+
     # -- смена стратегии ---------------------------------------------------
 
     def apply_strategy(self, file: str) -> dict:
@@ -2028,6 +2038,9 @@ def run() -> int:
     api.select_run = op("перебор стратегий")(guard(app.select_run))
     api.close_answer = guard(app.close_answer)
     api.orphan_cleanup = op("зачистка сирот")(guard(app.orphan_cleanup))
+    # перебор без окна (H2): идёт ли задача и его текущий прогресс
+    api.select_active = guard(app.select_active)
+    api.select_progress_now = guard(app.select_progress_now)
     # TgWsProxy: чтение/ссылка/автозапуск - без блокировки, мутации - по одной
     api.tg_state = guard(app.tg_state)
     api.tg_check_update = guard(app.tg_check_update)

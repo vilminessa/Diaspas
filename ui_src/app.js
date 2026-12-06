@@ -93,6 +93,7 @@ const S = {
   autoRunning: false,   // один автоцикл за раз (на фронте и в Python)
   autoStarted: false,   // авто при старте не повторяем после первой проверки
   lastSelect: null,     // итог ручного перебора — для «Применить лучшую»
+  selectOutside: null,  // перебор идёт без окна: строка для чипа статус-бара
 };
 
 /* ── мелкие утилиты ─────────────────────────────────────────── */
@@ -1781,6 +1782,69 @@ function renderSelectProgress(p) {
   if (S.busy) $("#statusbar-text").textContent = text;
 }
 
+/* ── индикатор фона (H2): перебор без окна / TgWsProxy ────────────────
+   Busy-операции уже видны в statusbar-text, здесь — то, чего иначе не
+   видно: чип показывает невидимую фоновую активность, без фона скрыт. */
+function updateBgChip() {
+  const chip = $("#bg-chip");
+  let label = null;
+  if (S.selectOutside) label = S.selectOutside;
+  else if (S.tg && S.tg.running) label = t("ui.bg.tg");
+  if (!label) {
+    chip.classList.add("hidden");
+    return;
+  }
+  $("#bg-chip-text").textContent = label;
+  chip.classList.remove("hidden");
+}
+
+let _outsideTimer = null;
+
+function stopOutsideSelect() {
+  if (_outsideTimer) {
+    clearInterval(_outsideTimer);
+    _outsideTimer = null;
+  }
+  S.selectOutside = null;
+  $("#btn-select-cancel").disabled = true;
+  updateBgChip();
+}
+
+async function pollOutsideSelect() {
+  try {
+    const res = await api().select_progress_now();
+    if (!res || !res.ok) {
+      stopOutsideSelect();
+      return;
+    }
+    const p = res.progress;
+    if (p) {
+      renderSelectProgress(p);
+      S.selectOutside =
+        t("ui.bg.select_outside", { done: p.done || 0, total: p.total || 0 });
+    }
+    if (!res.active) {
+      stopOutsideSelect();
+      const best = p && p.best ? labelOf(p.best) : t("msg.select.none");
+      toast(t("msg.select.finished_outside", { best: best }), "ok");
+      await refreshState();
+    }
+    updateBgChip();
+  } catch (e) {
+    // сбой опроса не должен рвать таймер - пробуем на следующем тике
+  }
+}
+
+function startOutsideSelect() {
+  if (_outsideTimer) return;
+  S.selectOutside = t("ui.bg.select_outside", { done: 0, total: 0 });
+  $("#btn-select-cancel").disabled = false;
+  $("#select-best").classList.add("hidden");
+  updateBgChip();
+  pollOutsideSelect();
+  _outsideTimer = setInterval(pollOutsideSelect, 2500);
+}
+
 /* Средний отклик по целим целям строки - как avg_ms в core/autoselect. */
 function rowMs(r) {
   const vals = (r.targets || []).filter((t) => t.ok)
@@ -2147,10 +2211,22 @@ async function init() {
     await refreshUserGroups();
     $("#statusbar-text").textContent = "готов";
     await warmupPrivileges();
-    // Авто-режим при старте: проверка доступности и, если есть сбои,
-    // подбор + применение лучшей стратегии. Один раз на сессию.
-    if (S.state && S.state.strategy_mode === "auto" && S.state.running
-        && !S.autoStarted) {
+    // Перебор уже идёт без окна (задача DiaspasSelector запущена ранее):
+    // показываем прогресс и НЕ даём авто-старту запустить второй цикл
+    // (autoselect перед новым стартом гасит чужую задачу).
+    let outsideSelect = false;
+    try {
+      const act = await api().select_active();
+      outsideSelect = !!(act && act.active);
+    } catch (e) {
+      // недоступность опроса не должна блокировать запуск
+    }
+    if (outsideSelect) {
+      startOutsideSelect();
+    } else if (S.state && S.state.strategy_mode === "auto"
+               && S.state.running && !S.autoStarted) {
+      // Авто-режим при старте: проверка доступности и, если есть сбои,
+      // подбор + применение лучшей стратегии. Один раз на сессию.
       S.autoStarted = true;
       setTimeout(() => {
         runAuto("авто: проверяю доступность при запуске…");
@@ -2176,6 +2252,7 @@ async function init() {
   function renderTg(tg) {
     if (!tg) return;
     T = tg;
+    S.tg = tg;               // состояние для чипа статус-бара (H2)
     const dot = $("#tg-dot");
     if (!tg.installed) {
       dot.className = "big-dot unknown";
@@ -2217,6 +2294,7 @@ async function init() {
       notes.push("конфиг не найден — запустите прокси один раз");
     }
     $("#tg-note").textContent = notes.join(" · ");
+    updateBgChip();           // TgWsProxy запущен/остановлен - чип актуален
   }
 
   async function tgCall(name, ...args) {

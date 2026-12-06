@@ -410,6 +410,11 @@ RU: dict[str, str] = {
     "ui.orphan.kill_body": "Служба остановлена, а процесс только держит WinDivert и мешает запуску. После завершения службу можно запустить.",
     "ui.orphan.killing": "завершаю процесс…",
     "ui.orphan.killed": "Процесс завершён",
+    # -- Этап H2: индикатор фона в статус-баре -----------------------------
+    "ui.bg.title": "Фоновые процессы Diaspas",
+    "ui.bg.tg": "TgWsProxy работает",
+    "ui.bg.select_outside": "перебор {done}/{total} — идёт без окна",
+    "msg.select.finished_outside": "Перебор завершён: лучшая {best}",
 }
 
 EN: dict[str, str] = {
@@ -808,6 +813,11 @@ EN: dict[str, str] = {
     "ui.orphan.kill_body": "The service is stopped while the process only holds WinDivert and blocks startup. Once terminated, the service can be started.",
     "ui.orphan.killing": "terminating process…",
     "ui.orphan.killed": "Process terminated",
+    # -- Stage H2: background indicator in the status bar ------------------
+    "ui.bg.title": "Diaspas background processes",
+    "ui.bg.tg": "TgWsProxy running",
+    "ui.bg.select_outside": "run {done}/{total} — in background",
+    "msg.select.finished_outside": "Run finished: best {best}",
 }
 
 LANGS: tuple[str, ...] = ("ru", "en")
