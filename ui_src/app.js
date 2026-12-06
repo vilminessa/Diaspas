@@ -721,23 +721,44 @@ async function exportCurrentPreset() {
   }
 }
 
+async function finishPresetImport(res) {
+  if (res && res.ok) {
+    toast("Пресет добавлен: " + res.key, "ok");
+    await refreshPresets();
+    await refreshStrategies();
+  } else {
+    toast("Импорт: " + ((res && res.error) || "не удалось"), "err");
+  }
+}
+
 async function importPresetBundle() {
   const text = await promptBox("Импорт связки",
     "Вставьте json связки (title обязателен). Стратегия проверяется по " +
     "этой установке: чужой файл не запишется.", "");
   if (!text) return;
   try {
-    const res = await api().import_preset(text);
-    if (res && res.ok) {
-      toast("Пресет добавлен: " + res.key, "ok");
-      await refreshPresets();
-      await refreshStrategies();
-    } else {
-      toast("Импорт: " + ((res && res.error) || "не удалось"), "err");
-    }
+    await finishPresetImport(await api().import_preset(text));
   } catch (e) {
     toast("Ошибка импорта: " + e, "err");
   }
+}
+
+/* Импорт из файла: тот же api().import_preset - валидация (название,
+   стратегия этой установки) идёт на стороне Python до записи в настройки. */
+async function importPresetFile() {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = ".json,application/json";
+  input.onchange = async () => {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    try {
+      await finishPresetImport(await api().import_preset(await file.text()));
+    } catch (e) {
+      toast("Ошибка чтения файла: " + e, "err");
+    }
+  };
+  input.click();
 }
 
 async function applyChosenStrategy() {
@@ -1174,11 +1195,27 @@ function renderPresets(presets) {
       `<span class="strat${p.overridden ? " custom" : ""}">` +
       `${escapeHtml(p.strategy_label || labelOf(p.strategy))}` +
       `${p.overridden ? " · изменена" : ""}</span>`;
+    const acts = `<span class="preset-acts">` +
+      `<span class="preset-act" data-act="edit">изменить</span>` +
+      `<span class="preset-act" data-act="dup">копия</span>` +
+      (p.custom ? `<span class="preset-act" data-act="del">удалить</span>`
+                : ``) +
+      `</span>`;
     b.innerHTML = `<span class="name">${escapeHtml(p.title)}<span class="mark"></span></span>
                    ${strat}
-                   <span class="desc">${escapeHtml(p.description || "")}</span>`;
+                   <span class="desc">${escapeHtml(p.description || "")}</span>
+                   ${acts}`;
     b.onmouseenter = () => { $("#preset-hint").textContent = p.description || ""; };
-    b.onclick = () => applyPreset(p);
+    b.onclick = (e) => {
+      const act = e.target && e.target.dataset ? e.target.dataset.act : "";
+      if (act) {
+        e.preventDefault();
+        e.stopPropagation();
+        presetAction(act, p);
+        return;
+      }
+      applyPreset(p);
+    };
     grid.appendChild(b);
   });
   // сетка пересобрана - подсветку активного пресета надо вернуть
@@ -1190,6 +1227,135 @@ async function refreshPresets() {
     renderPresets(await api().presets());
   } catch (e) {
     toast("Не удалось обновить пресеты: " + e, "err");
+  }
+}
+
+/* ── CRUD пресетов (Этап C) ─────────────────────────────────────────── */
+
+function splitList(value) {
+  return String(value || "").split(/[\s,;]+/)
+    .map((s) => s.trim()).filter(Boolean);
+}
+
+async function presetAction(act, p) {
+  if (S.busy) return;
+  if (act === "edit") return openPresetEditor(p);
+  if (act === "dup") {
+    setBusy(true, "дублирую пресет…");
+    try {
+      const res = await api().preset_duplicate(p.key);
+      if (res && res.ok) {
+        toast(`Копия «${p.title}» создана`, "ok");
+        await refreshPresets();
+      } else {
+        toast("Копия: " + ((res && res.error) || "не удалось"), "err");
+      }
+    } catch (e) {
+      toast("Ошибка копии: " + e, "err");
+    } finally {
+      setBusy(false, "готов");
+    }
+    return;
+  }
+  if (act === "del") {
+    const ok = await confirmBox("Удалить пресет",
+      `«${p.title}» будет удалён из списка.\n\nУдалить?`);
+    if (!ok) return;
+    setBusy(true, "удаляю пресет…");
+    try {
+      const res = await api().preset_delete(p.key);
+      if (res && res.ok) {
+        toast("Пресет удалён", "ok");
+        await refreshPresets();
+      } else {
+        toast("Удаление: " + ((res && res.error) || "не удалось"), "err");
+      }
+    } catch (e) {
+      toast("Ошибка удаления: " + e, "err");
+    } finally {
+      setBusy(false, "готов");
+    }
+  }
+}
+
+async function openPresetEditor(p) {
+  // встроенный пресет редактируется как «новый»: ключ пуст, при сохранении
+  // ядро создаст пользовательскую копию (builtin не изменяются)
+  S.editingPreset = p.custom ? p.key : "";
+  $("#pe-heading").textContent = p.custom
+    ? `Изменить «${p.title}»` : `Новый пресет из «${p.title}»`;
+  $("#pe-title").value = p.title;
+  $("#pe-game").value = p.game_filter || "";
+  $("#pe-ipset").value = p.ipset || "";
+  $("#pe-exclude").value = (p.exclude_domains || []).join(", ");
+  $("#pe-general").value = (p.general_domains || []).join(", ");
+  $("#pe-ips").value = (p.exclude_ips || []).join(", ");
+  $("#pe-desc").value = p.description || "";
+  $("#pe-error").classList.add("hidden");
+
+  const sel = $("#pe-strategy");
+  sel.innerHTML = "";
+  const addOpt = (v, label) => {
+    const o = document.createElement("option");
+    o.value = v;
+    o.textContent = label;
+    sel.appendChild(o);
+  };
+  let items = [];
+  try {
+    const st = await api().strategies();
+    items = (st && st.items) || [];
+  } catch (e) { /* без установки список не собрать - оставим текущую */ }
+  // текущая стратегия - из самого пресета (default), а не effective:
+  // переопределение селектора редактор не трогает
+  const current = p.default_strategy || "";
+  if (current && items.indexOf(current) === -1) items = [current, ...items];
+  if (!current) addOpt("", "выкл (пресет без обхода)");
+  items.forEach((name) => addOpt(name, labelOf(name)));
+  if (!items.length && current) addOpt(current, labelOf(current));
+  sel.value = current;
+
+  $("#preset-modal").classList.remove("hidden");
+}
+
+function closePresetEditor() {
+  $("#preset-modal").classList.add("hidden");
+  S.editingPreset = null;
+}
+
+async function savePresetEditor() {
+  if (S.busy) return;
+  const data = {
+    key: S.editingPreset || "",
+    title: $("#pe-title").value.trim(),
+    strategy: $("#pe-strategy").value,
+    game_filter: $("#pe-game").value,
+    ipset: $("#pe-ipset").value,
+    exclude_domains: splitList($("#pe-exclude").value),
+    general_domains: splitList($("#pe-general").value),
+    exclude_ips: splitList($("#pe-ips").value),
+    description: $("#pe-desc").value.trim(),
+  };
+  const errBox = $("#pe-error");
+  errBox.classList.add("hidden");
+  setBusy(true, "сохраняю пресет…");
+  try {
+    const res = await api().preset_save(data);
+    if (!res || !res.ok) {
+      errBox.textContent = (res && res.error) || "не удалось сохранить";
+      errBox.classList.remove("hidden");
+      return;
+    }
+    toast(res.copied
+      ? `Создан пользовательский пресет «${data.title}»`
+      : `Пресет «${data.title}» сохранён`, "ok");
+    closePresetEditor();
+    await refreshPresets();
+  } catch (e) {
+    errBox.textContent = "Ошибка: " + e;
+    errBox.classList.remove("hidden");
+  } finally {
+    setBusy(false, "готов");
   }
 }
 
@@ -1720,6 +1886,9 @@ document.addEventListener("DOMContentLoaded", () => {
   // перенос связки «пресет + стратегия + списки»
   $("#btn-export-preset").onclick = exportCurrentPreset;
   $("#btn-import-preset").onclick = importPresetBundle;
+  $("#btn-import-file").onclick = importPresetFile;
+  $("#pe-cancel").onclick = closePresetEditor;
+  $("#pe-save").onclick = savePresetEditor;
   // скачивание версий
   $("#btn-list-releases").onclick = listReleases;
   $("#release-repo").onchange = () => renderReleaseTable(currentRepo());

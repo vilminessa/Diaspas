@@ -227,6 +227,7 @@
       <div class="btn-row">
         <button id="btn-export-preset" class="btn">Экспорт текущего</button>
         <button id="btn-import-preset" class="btn">Импорт связки…</button>
+        <button id="btn-import-file" class="btn">Импорт из файла…</button>
       </div>
     </div>
 
@@ -412,6 +413,54 @@
     <div class="btn-row right">
       <button class="btn" id="modal-input-cancel">Отмена</button>
       <button class="btn primary" id="modal-input-ok">Добавить</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ модал редактора пресета (Этап C) ═══ -->
+<div id="preset-modal" class="modal hidden">
+  <div class="modal-box">
+    <div class="modal-title" id="pe-heading">Редактор пресета</div>
+    <label class="field">название
+      <input type="text" id="pe-title" maxlength="80">
+    </label>
+    <label class="field">стратегия
+      <select id="pe-strategy"></select>
+    </label>
+    <div class="btn-row">
+      <label class="field">Game Filter
+        <select id="pe-game">
+          <option value="">не трогать</option>
+          <option value="all">all</option>
+          <option value="tcp">tcp</option>
+          <option value="udp">udp</option>
+        </select>
+      </label>
+      <label class="field">IPSet
+        <select id="pe-ipset">
+          <option value="">не трогать</option>
+          <option value="any">any</option>
+          <option value="none">none</option>
+          <option value="loaded">loaded</option>
+        </select>
+      </label>
+    </div>
+    <label class="field">исключения (домены)
+      <input type="text" id="pe-exclude" spellcheck="false">
+    </label>
+    <label class="field">дописи доменов
+      <input type="text" id="pe-general" spellcheck="false">
+    </label>
+    <label class="field">IP-исключения (CIDR)
+      <input type="text" id="pe-ips" spellcheck="false">
+    </label>
+    <label class="field">описание
+      <input type="text" id="pe-desc">
+    </label>
+    <div id="pe-error" class="note hidden" style="color:var(--err)"></div>
+    <div class="btn-row right">
+      <button class="btn" id="pe-cancel">Отмена</button>
+      <button class="btn primary" id="pe-save">Сохранить</button>
     </div>
   </div>
 </div>

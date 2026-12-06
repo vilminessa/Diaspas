@@ -394,6 +394,7 @@ class App:
         выбрано что-то другое.
         """
         root = self.zapret_root
+        builtin = {d.key for d in presets_mod.DEFAULT_PRESETS}
 
         def row(p):
             eff = "" if p.off else strategies_mod.resolve(p.strategy, root)
@@ -408,6 +409,8 @@ class App:
                     "ipset": p.ipset,
                     "exclude_domains": list(p.exclude_domains),
                     "exclude_ips": list(p.exclude_ips),
+                    "general_domains": list(p.general_domains),
+                    "custom": p.key not in builtin,
                     "off": p.off}
 
         return [row(p) for p in presets_mod.load_presets(self.zapret_root)]
@@ -594,6 +597,50 @@ class App:
         self.log("info", f"импортирован пресет {key!r}")
         self.emitter.emit("state", self.state())
         return {"ok": True, "key": key}
+
+    def preset_save(self, data) -> dict:
+        """Создать/обновить пользовательский пресет (валидация до записи).
+
+        Сохранение встроенного пресета создаёт новый пользовательский -
+        builtin-пресеты не изменяются (правило Этапа C).
+        """
+        root = self.zapret_root
+        if root is None:
+            return {"ok": False, "error": tr("err.no_dir")}
+        if not isinstance(data, dict):
+            return {"ok": False, "error": "нужен объект пресета"}
+        try:
+            key = presets_mod.save_preset(data, root)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        copied = presets_mod.is_builtin(str(data.get("key") or ""))
+        self.log("info", f"пресет {key!r}: сохранён"
+                         + (" (копия встроенного)" if copied else ""))
+        return {"ok": True, "key": key, "copied": copied}
+
+    def preset_delete(self, key: str) -> dict:
+        """Удалить пользовательский пресет; builtin и активный - нельзя."""
+        if self.zapret_root is None:
+            return {"ok": False, "error": tr("err.no_dir")}
+        try:
+            removed = presets_mod.delete_preset(key)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        self.log("info", f"пресет {removed!r}: удалён")
+        self.emitter.emit("state", self.state())
+        return {"ok": True, "key": removed}
+
+    def preset_duplicate(self, key: str) -> dict:
+        """Копия пресета как новый пользовательский."""
+        root = self.zapret_root
+        if root is None:
+            return {"ok": False, "error": tr("err.no_dir")}
+        try:
+            new_key = presets_mod.duplicate_preset(key, root)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        self.log("info", f"пресет {key!r}: создана копия {new_key!r}")
+        return {"ok": True, "key": new_key}
 
     # -- версии zapret ----------------------------------------------------
 
@@ -1769,6 +1816,11 @@ def run() -> int:
     api.strategy_detail = guard(app.strategy_detail)
     api.export_preset = guard(app.export_preset)
     api.import_preset = guard(app.import_preset)
+    # CRUD пресетов: правят настройки, но могут столкнуться с применением -
+    # поэтому, как и другие мутации, под op
+    api.preset_save = op("сохранение пресета")(guard(app.preset_save))
+    api.preset_delete = op("удаление пресета")(guard(app.preset_delete))
+    api.preset_duplicate = op("копирование пресета")(guard(app.preset_duplicate))
     api.versions = guard(app.versions)
     api.check_update = guard(app.check_update)
     api.check_install = guard(app.check_install)

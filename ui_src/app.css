@@ -321,6 +321,13 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
 /* стратегия пресета: без неё «ALT11 на всё» выглядело неизменяемым */
 .preset-card .strat { font: 11px var(--mono); color: var(--faint); }
 .preset-card .strat.custom { color: var(--accent); }
+/* действия над пресетом: текстовые ссылки внизу карточки. Внутри кнопки
+   (preset-card - это <button>) отдельные <button> были бы невалидны -
+   клики ветвятся по data-act в обработчике карточки. */
+.preset-acts { display: flex; gap: 12px; justify-content: flex-end;
+               margin-top: auto; padding-top: 4px; }
+.preset-act { font-size: 12px; color: var(--faint); cursor: pointer; }
+.preset-act:hover { color: var(--accent); }
 
 /* ── таблицы ───────────────────────────────────────────────── */
 .table-wrap { overflow-y: auto; max-height: 260px; border: 1px solid var(--border); border-radius: var(--radius-s); }

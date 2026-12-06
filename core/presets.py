@@ -24,6 +24,7 @@ Flowseal, ``preset*.cmd`` в win-bundle). Переопределения хра�
 
 from __future__ import annotations
 
+import ipaddress
 import re
 import shutil
 import time
@@ -913,10 +914,7 @@ def import_bundle(data: dict, root: Path | str, *,
 
     base = slug_key(str(key or data.get("key") or "").strip() or title)
     taken = {p.key for p in load_presets(root)}
-    new_key, suffix = base, 2
-    while new_key in taken:
-        new_key = f"{base}_{suffix}"
-        suffix += 1
+    new_key = _unique_key(base, taken)
 
     strategy = str(data.get("strategy") or "")
     files = available_strategies(root)
@@ -949,4 +947,159 @@ def slug_key(value: str) -> str:
     """Ключ пресета: буквы/цифры/_/- ; всё остальное сворачивается в «_»."""
     cleaned = re.sub(r"[^A-Za-z0-9_-]+", "_", value.strip()).strip("_")
     return cleaned or "custom"
+
+
+# -- CRUD пользовательских пресетов (Этап C) ---------------------------------
+
+BUILTIN_KEYS: frozenset[str] = frozenset(p.key for p in DEFAULT_PRESETS)
+
+_DOMAIN_FIELDS = (("exclude_domains", "исключения"),
+                  ("general_domains", "дописи доменов"))
+_IP_FIELDS = (("exclude_ips", "IP-исключения"),)
+
+
+def is_builtin(key: str) -> bool:
+    """Встроенные пресеты не изменяются и не удаляются."""
+    return str(key) in BUILTIN_KEYS
+
+
+def _unique_key(base: str, taken: set[str]) -> str:
+    key, suffix = base, 2
+    while key in taken:
+        key = f"{base}_{suffix}"
+        suffix += 1
+    return key
+
+
+def validate_preset(data: dict, root: Path | str | None = None) -> str | None:
+    """Сообщение об ошибке или None: проверка ДО записи в настройки.
+
+    Валидация одна для окна и импорта: битые домены/CIDR и стратегия,
+    которой нет в установке, не должны дойти до применения пресета.
+    """
+    if not isinstance(data, dict):
+        return "ожидался словарь пресета"
+    title = str(data.get("title") or "").strip()
+    if not title:
+        return "нужно название пресета"
+    if len(title) > 80:
+        return "название длиннее 80 символов"
+    strategy = str(data.get("strategy") or "")
+    if strategy:
+        if root is None:
+            return "папка zapret не найдена - стратегию проверить не в чем"
+        if strategy not in available_strategies(root):
+            return f"в установке нет стратегии {strategy!r}"
+    if str(data.get("game_filter") or "") not in ("", "all", "tcp", "udp"):
+        return "Game Filter: all, tcp, udp или пусто"
+    if str(data.get("ipset") or "") not in ("", "any", "none", "loaded"):
+        return "IPSet: any, none, loaded или пусто"
+    for field, label in _DOMAIN_FIELDS:
+        for raw in (data.get(field) or ()):
+            value = str(raw).strip().lower()
+            if not value:
+                return f"{label}: пустая запись"
+            if (any(ch.isspace() for ch in value) or "://" in value
+                    or "/" in value or value.startswith(".")):
+                return f"{label}: {value!r} выглядит не как домен"
+    for field, label in _IP_FIELDS:
+        for raw in (data.get(field) or ()):
+            value = str(raw).strip()
+            if not value:
+                return f"{label}: пустая запись"
+            try:
+                ipaddress.ip_network(value, strict=False)
+            except ValueError:
+                return f"{label}: {value!r} не похоже на IP/CIDR"
+    return None
+
+
+def _custom_items(settings: dict) -> list[dict]:
+    items = settings.get("presets") or []
+    return [p for p in items if isinstance(p, dict)]
+
+
+def _preset_item(data: dict, key: str) -> dict:
+    def listing(field: str) -> list[str]:
+        return [str(v).strip() for v in (data.get(field) or ())
+                if str(v).strip()]
+
+    return {"key": key,
+            "title": str(data.get("title") or "").strip(),
+            "strategy": str(data.get("strategy") or ""),
+            "game_filter": str(data.get("game_filter") or ""),
+            "ipset": str(data.get("ipset") or ""),
+            "exclude_domains": listing("exclude_domains"),
+            "exclude_ips": listing("exclude_ips"),
+            "general_domains": listing("general_domains"),
+            "description": str(data.get("description") or "").strip()}
+
+
+def save_preset(data: dict, root: Path | str | None = None,
+                *, base_key: str | None = None) -> str:
+    """Создать или обновить пользовательский пресет; возвращает ключ.
+
+    Встроенный ключ не переписывается: сохранение builtin-пресета создаёт
+    новый пользовательский (slug от названия, при «непригодном» названии -
+    от ключа, при совпадении - с суффиксом). Обновление пользовательского
+    меняет поля, но не ключ.
+    """
+    error = validate_preset(data, root)
+    if error:
+        raise ValueError(error)
+    from . import paths
+    title = str(data.get("title") or "").strip()
+    key = str(data.get("key") or "").strip()
+    settings = paths.read_settings()
+    if key and not is_builtin(key):
+        key = slug_key(key)           # обновление: ключ остаётся, дубль не ищем
+    else:
+        base = slug_key(base_key or "") if base_key else slug_key(title)
+        if base == "custom" and key:
+            base = slug_key(key)      # кириллическое название -> ключ builtin
+        key = _unique_key(base or "custom",
+                          {p.key for p in load_presets(root)})
+    item = _preset_item(data, key)
+    custom = [p for p in _custom_items(settings)
+              if str(p.get("key")) != key]
+    custom.append(item)
+    settings["presets"] = custom
+    paths.write_settings(settings)
+    return key
+
+
+def delete_preset(key: str) -> str:
+    """Удалить пользовательский пресет; возвращает удалённый ключ."""
+    key = str(key or "").strip()
+    if not key:
+        raise ValueError("пресет не указан")
+    if is_builtin(key):
+        raise ValueError("встроенный пресет не удаляется - сделайте копию")
+    if key == active_preset_key():
+        raise ValueError("активный пресет нельзя удалить - "
+                         "сначала примените другой")
+    from . import paths
+    settings = paths.read_settings()
+    custom = _custom_items(settings)
+    kept = [p for p in custom if str(p.get("key")) != key]
+    if len(kept) == len(custom):
+        raise ValueError(f"пользовательского пресета {key!r} нет")
+    settings["presets"] = kept
+    paths.write_settings(settings)
+    return key
+
+
+def duplicate_preset(key: str, root: Path | str | None = None) -> str:
+    """Копия пресета (builtin или пользовательского) как новый пользовательский."""
+    src = next((p for p in load_presets(root)
+                if p.key == str(key or "").strip()), None)
+    if src is None:
+        raise ValueError(f"пресет {key!r} не найден")
+    data = {"title": f"{src.title} (копия)",
+            "strategy": src.strategy, "game_filter": src.game_filter,
+            "ipset": src.ipset, "exclude_domains": list(src.exclude_domains),
+            "exclude_ips": list(src.exclude_ips),
+            "general_domains": list(src.general_domains),
+            "description": src.description}
+    return save_preset(data, root, base_key=f"{src.key}_copy")
 
