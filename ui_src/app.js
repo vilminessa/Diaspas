@@ -37,22 +37,57 @@ function normI18n(s) {
 
 /* Статический текст окна переводится по словарю «русский текст -> en»:
    текст сам себе ключ (как gettext msgid) - data-атрибуты в HTML не нужны.
-   Динамические строки (toasts, таблицы, журнал) идут через t() - волна 2. */
+   Переключение работает вживую в обе стороны: оригинал (RU) запоминается
+   при первом проходе, EN восстанавливается из него - reload в WebView2
+   зависает (диагностика R1: навигация стартует и не завершается). */
 function applyStaticLang(lang) {
-  if (lang !== "en") return;
   const map = I18N.by_text || {};
   document.querySelectorAll("body *").forEach((el) => {
     if (el.tagName === "SCRIPT" || el.tagName === "STYLE") return;
     if (el.children.length) return;         // только листья
-    const en = map[normI18n(el.textContent)];
-    if (en) el.textContent = en;
+    if (el._ruText === undefined) el._ruText = el.textContent;
+    el.textContent = lang === "en"
+      ? (map[normI18n(el._ruText)] || el._ruText)
+      : el._ruText;
   });
   // title-тултипы: полные подсказки, ушедшие из абзацев, тоже переводим
   document.querySelectorAll("body [title]").forEach((el) => {
-    const raw = el.getAttribute("title") || "";
-    const en = map[normI18n(raw)];
-    if (en) el.setAttribute("title", en);
+    if (el._ruTitle === undefined) {
+      el._ruTitle = el.getAttribute("title") || "";
+    }
+    const src = el._ruTitle;
+    el.setAttribute("title", lang === "en"
+      ? (map[normI18n(src)] || src)
+      : src);
   });
+}
+
+/* Переключение языка без навигации: статику переводит applyStaticLang,
+   view-слой перерисовывают существующие функции - все они читают t()/tx()
+   в момент отрисовки. Каждый рендер в safe: упавший не должен срывать
+   переключение целиком. */
+async function rerenderAll() {
+  const safe = (fn) => {
+    try { fn(); } catch (e) { console.error("rerender", e); }
+  };
+  safe(() => renderVersion(S.version));
+  safe(renderLog);
+  // событие state разбудит renderState и renderTg (оба подписаны)
+  if (S.state) safe(() => window.diaspas.emit("state", S.state));
+  if (S.presets) safe(() => renderPresets(S.presets));
+  if (S.probes) safe(() => renderProbes(S.probes));
+  if (S.lastSelect) {
+    safe(() => renderSelectRows(S.lastSelect.results, S.lastSelect.best));
+  }
+  if (S.releaseRepos) safe(() => renderReleaseTable(currentRepo()));
+  if (!S.busy) {
+    safe(() => { $("#statusbar-text").textContent = tx("готов"); });
+  }
+  for (const fn of [refreshStrategies, refreshVersions, refreshHistory,
+                    refreshUserGroups]) {
+    try { await fn(); } catch (e) { console.error("rerender", e); }
+  }
+  safe(updateBgChip);
 }
 
 /* Перевод по ключу каталога (волна 2 мигрирует сюда остальные строки):
@@ -2074,12 +2109,25 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#btn-refresh").onclick = refreshState;
   // язык: сохранить и перечитать окно (каталог вшит в бандл)
   $("#lang-select").onchange = async (e) => {
+    const lang = e.target.value;
     try {
-      const res = await api().set_lang(e.target.value);
-      if (res && res.ok) location.reload();
-      else toast("Язык: " + ((res && res.error) || "не удалось"), "err");
+      const res = await api().set_lang(lang);
+      if (!res || !res.ok) {
+        toast(t("err.lang_prefix") + ((res && res.error) || t("msg.cant")),
+              "err");
+        return;
+      }
+      // Без перезагрузки страницы: навигация в WebView2 зависает
+      // (диагностика R1 — навигация стартует и страница больше не
+      // приходит никогда). Статику переводит applyStaticLang,
+      // view-слой перерисовывают существующие функции - все они читают
+      // t()/tx() в момент отрисовки.
+      I18N.lang = lang;
+      applyStaticLang(lang);
+      await rerenderAll();
+      toast(t("msg.lang_switched"), "ok");
     } catch (err) {
-      toast("Язык: " + err, "err");
+      toast(t("err.lang_prefix") + err, "err");
     }
   };
   $("#btn-cancel-op").onclick = cancelOperation;

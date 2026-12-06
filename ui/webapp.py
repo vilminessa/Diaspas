@@ -121,6 +121,9 @@ class App:
         self._last_logged_running: bool | None = None
         # диалог закрытия: подтверждённый выход не должен спрашивать снова
         self._close_confirmed = False
+        # момент показа диалога закрытия: повторный крестик через паузу =
+        # окно не отвечает (JS мёртв) - закрываем принудительно
+        self._close_asked_at: float | None = None
 
     # -- background обновление состояния -------------------------------
 
@@ -1599,6 +1602,40 @@ class App:
             except Exception:  # noqa: BLE001
                 self.log("exception", "обновление трея")
 
+    def on_closing(self):
+        """Закрытие окна (handler events.closing): None = закрыть, False = отменить.
+
+        Пока авто/перебор живы (включая перебор без окна) - спрашиваем:
+        событие close_confirm -> модалка в окне, выбор приходит через
+        close_answer. Если JS не отвечает (окно «мёртвое» - например,
+        зависшая навигация), повторный крестик через паузу закрывает
+        принудительно: единичный фронтенд-баг не должен делать окно
+        незакрываемым (баг R: зависший reload при живом автоцикле).
+        """
+        if self._close_confirmed:
+            self.stop()
+            return None
+        busy = (self._auto_running or self._select_running
+                or autoselect.is_active(timeout=3.0))
+        if not busy:
+            self.stop()
+            return None
+        now = time.monotonic()
+        if (self._close_asked_at is not None
+                and now - self._close_asked_at >= 3):
+            self.log("warning", "закрытие принудительно: окно не отвечает "
+                                "на диалог закрытия")
+            self._close_confirmed = True
+            self.stop()
+            return None
+        if self._close_asked_at is None:
+            self._close_asked_at = now
+            self.emitter.emit("close_confirm", {
+                "auto": self._auto_running,
+                "select": self._select_running,
+                "external": not (self._auto_running or self._select_running)})
+        return False
+
     def close_answer(self, action: str) -> dict:
         """Выбор в диалоге закрытия окна (см. on_closing): close/tray/cancel.
 
@@ -1610,9 +1647,11 @@ class App:
         """
         action = str(action or "")
         if action == "cancel":
+            self._close_asked_at = None   # диалог закрыт - окно живо
             self.log("info", "закрытие окна отменено пользователем")
             return {"ok": True, "action": "cancel"}
         if action == "tray":
+            self._close_asked_at = None
             self.log("info", "закрытие окна: в трей, автоцикл доработает")
             return self.hide_window()
         if action != "close":
@@ -2068,25 +2107,9 @@ def run() -> int:
     app.window = win
     app.emitter.bind(win)
 
-    # Закрытие окна: пока авто/перебор живы (или идёт внешний перебор без
-    # окна) - процесс окна нужен как потребитель результата: без него
-    # служба осталась бы остановленной. Спрашиваем (False = отмена
-    # закрытия, выбор приходит через close_answer), иначе - штатный выход.
-    def on_closing():
-        if app._close_confirmed:
-            app.stop()
-            return None
-        if app._auto_running or app._select_running \
-                or autoselect.is_active(timeout=3.0):
-            app.emitter.emit("close_confirm", {
-                "auto": app._auto_running,
-                "select": app._select_running,
-                "external": not (app._auto_running or app._select_running)})
-            return False
-        app.stop()
-        return None
-
-    win.events.closing += on_closing
+    # Закрытие окна см. App.on_closing: спрашивает при живом авто/переборе,
+    # повторный крестик через паузу закрывает принудительно.
+    win.events.closing += app.on_closing
 
     # хвост журнала прошлого запуска - сразу в окно, до первого вызова JS
     for line in dlog.tail(60):

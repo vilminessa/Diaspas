@@ -43,10 +43,12 @@ def test_close_answer_cancel_does_nothing(tmp_path, monkeypatch):
     started = []
     monkeypatch.setattr(service, "start",
                         lambda log=None: started.append(1) or {"ok": True})
+    app._close_asked_at = 123.0           # диалог закрытия был показан
     res = app.close_answer("cancel")
     assert res == {"ok": True, "action": "cancel"}
     assert started == [], "отмена ничего не трогает"
     assert app._running is True, "опрос состояния живёт"
+    assert app._close_asked_at is None, "отмена сбрасывает ожидание ответа"
 
 
 def test_close_answer_tray_hides_window(tmp_path, monkeypatch):
@@ -219,3 +221,36 @@ def test_select_active_and_progress_api(tmp_path, monkeypatch):
     assert app.select_progress_now() == {
         "ok": True, "active": True,
         "progress": {"done": 2, "total": 5}}
+
+
+# -- on_closing: диалог закрытия и защита от мёртвого JS (баг R) ------------
+
+def test_on_closing_plain_when_idle(tmp_path, monkeypatch):
+    """Ничего не идёт - закрытие штатное, без диалога."""
+    app, _ = make_app(tmp_path, monkeypatch)
+    assert app.on_closing() is None
+    assert app._running is False, "опрос погашен перед выходом"
+
+
+def test_on_closing_asks_then_force_when_js_silent(tmp_path, monkeypatch):
+    """Автоцикл жив: первый крестик - диалог, повторный через паузу -
+    принудительный выход (JS мёртв и не отвечает на close_confirm)."""
+    app, _ = make_app(tmp_path, monkeypatch)
+    app._auto_running = True
+    ticks = iter([100.0, 101.0, 104.0])
+    monkeypatch.setattr("ui.webapp.time.monotonic", lambda: next(ticks))
+
+    assert app.on_closing() is False, "первый клик: спрашиваем"
+    assert app._close_asked_at == 100.0
+    assert app.on_closing() is False, "второй через1с: ждём ответа JS"
+    assert app.on_closing() is None, "третий через4с: принудительно"
+    assert app._close_confirmed is True
+    assert app._running is False
+
+
+def test_on_closing_confirmed_skips_dialog(tmp_path, monkeypatch):
+    app, _ = make_app(tmp_path, monkeypatch)
+    app._auto_running = True
+    app._close_confirmed = True
+    assert app.on_closing() is None
+    assert app._running is False

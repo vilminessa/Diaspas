@@ -415,6 +415,9 @@ RU: dict[str, str] = {
     "ui.bg.tg": "TgWsProxy работает",
     "ui.bg.select_outside": "перебор {done}/{total} — идёт без окна",
     "msg.select.finished_outside": "Перебор завершён: лучшая {best}",
+    # -- Этап R: смена языка без reload ------------------------------------
+    "err.lang_prefix": "Язык: ",
+    "msg.lang_switched": "Язык интерфейса переключён",
 }
 
 EN: dict[str, str] = {
@@ -818,6 +821,9 @@ EN: dict[str, str] = {
     "ui.bg.tg": "TgWsProxy running",
     "ui.bg.select_outside": "run {done}/{total} — in background",
     "msg.select.finished_outside": "Run finished: best {best}",
+    # -- Stage R: language switch without reload ---------------------------
+    "err.lang_prefix": "Language: ",
+    "msg.lang_switched": "Interface language switched",
 }
 
 LANGS: tuple[str, ...] = ("ru", "en")
