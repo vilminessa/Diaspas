@@ -24,6 +24,12 @@ from pathlib import Path
 from . import paths
 from i18n import tr
 
+# Дочерний консольный процесс (sc, schtasks) от GUI-сборки (console=False)
+# без этого флага создаёт видимое окно консоли: у родителя консоли нет,
+# и Windows выделяет новую. Фоновый опрос state() дёргает sc каждые 5 с -
+# без флага окна моргали бы постоянно.
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+
 TASK_NAME = "DiaspasService"
 RUNNER_NAME = "service_runner.ps1"
 _REQUEST = "request.json"
@@ -87,7 +93,8 @@ function Get-State {
         $r = Get-ItemProperty "HKLM:\System\CurrentControlSet\Services\zapret" -ErrorAction Stop
         $label = "$($r.'zapret-discord-youtube')"
     } catch { }
-    $proc = Get-Process -Name "winws" -ErrorAction SilentlyContinue | Select-Object -First 1
+    # winws (1.x) или winws2 (zapret 2.0.0+): PID на 2.0.0 терялся бы
+    $proc = Get-Process -Name "winws","winws2" -ErrorAction SilentlyContinue | Select-Object -First 1
     $bin = ""
     try {
         $q = Get-CimInstance Win32_Service -Filter "Name='zapret'" -ErrorAction Stop
@@ -140,22 +147,23 @@ try {
             Finish ([PSCustomObject]@{ ok = $true; action = "start"; state = (Get-State) })
         }
         "stop" {
-            # Службу гасим через SCM (иначе состояние "прервана"), процесс - силой.
+            # Службу гасим через SCM (иначе состояние "прервана"), процесс
+            # (winws в 1.x, winws2 в 2.0.0+) - силой.
             & sc.exe stop zapret 2>&1 | Out-Null
             $wait = [Diagnostics.Stopwatch]::StartNew()
             while ($wait.ElapsedMilliseconds -lt 8000) {
-                $p = Get-Process -Name "winws" -ErrorAction SilentlyContinue
+                $p = Get-Process -Name "winws","winws2" -ErrorAction SilentlyContinue
                 if (-not $p) { break }
                 Start-Sleep -Milliseconds 400
             }
-            Get-Process -Name "winws" -ErrorAction SilentlyContinue | Stop-Process -Force
+            Get-Process -Name "winws","winws2" -ErrorAction SilentlyContinue | Stop-Process -Force
             Start-Sleep -Milliseconds 700
             Finish ([PSCustomObject]@{ ok = $true; action = "stop"; state = (Get-State) })
         }
         "remove" {
             & sc.exe stop zapret 2>&1 | Out-Null
             Start-Sleep -Milliseconds 800
-            Get-Process -Name "winws" -ErrorAction SilentlyContinue | Stop-Process -Force
+            Get-Process -Name "winws","winws2" -ErrorAction SilentlyContinue | Stop-Process -Force
             & sc.exe delete zapret 2>&1 | Out-Null
             Finish ([PSCustomObject]@{ ok = $true; action = "remove"; state = (Get-State) })
         }
@@ -215,7 +223,8 @@ def write_runner() -> Path:
 def task_exists() -> bool:
     try:
         out = subprocess.run([_schtasks(), "/Query", "/TN", TASK_NAME],
-                             capture_output=True, timeout=25)
+                             capture_output=True, timeout=25,
+                             creationflags=_NO_WINDOW)
     except (OSError, subprocess.SubprocessError):
         return False
     return out.returncode == 0
@@ -323,12 +332,14 @@ def run_action(action: str, payload: dict | None = None, wait: float = 60.0,
 
     if have_task:
         subprocess.run([_schtasks(), "/End", "/TN", TASK_NAME],
-                       capture_output=True, timeout=25)
+                       capture_output=True, timeout=25,
+                       creationflags=_NO_WINDOW)
         time.sleep(1.0)
         launched = False
         for _ in range(3):
             out = subprocess.run([_schtasks(), "/Run", "/TN", TASK_NAME],
-                                 capture_output=True, timeout=30)
+                                 capture_output=True, timeout=30,
+                                 creationflags=_NO_WINDOW)
             if out.returncode == 0:
                 launched = True
                 break
@@ -398,7 +409,8 @@ def _state_local() -> ServiceState:
     exit_code = 0
     try:
         out = subprocess.run(["sc", "query", "zapret"],
-                             capture_output=True, timeout=15)
+                             capture_output=True, timeout=15,
+                             creationflags=_NO_WINDOW)
         text = (out.stdout or b"").decode("cp1251", "replace")
         running = "RUNNING" in text
         installed = out.returncode == 0
@@ -468,7 +480,8 @@ def _winws_pid() -> int:
         if not k32.Process32FirstW(snap, ctypes.byref(entry)):
             return 0
         while True:
-            if entry.szExeFile.lower() == "winws.exe":
+            # 1.x зовёт winws.exe, 2.0.0+ (zapret2) - winws2.exe
+            if entry.szExeFile.lower() in ("winws.exe", "winws2.exe"):
                 return int(entry.th32ProcessID)
             if not k32.Process32NextW(snap, ctypes.byref(entry)):
                 return 0

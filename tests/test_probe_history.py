@@ -116,6 +116,33 @@ def test_malformed_settings_groups_are_ignored(isolated):
     assert probes.user_groups() == {}
 
 
+# -- «было/стало» по цели (Этап B) -------------------------------------------
+
+def test_target_changes_between_last_two(isolated):
+    history.append({"state": "full",
+                    "targets": {"discord": {"web": True, "api": True}}})
+    history.append({"state": "partial",
+                    "targets": {"discord": {"web": True, "api": False}}})
+    assert history.target_changes() == [
+        {"group": "discord", "name": "api", "was": True, "now": False}]
+    # и обратно: починившаяся цель тоже видна
+    history.append({"state": "full",
+                    "targets": {"discord": {"web": True, "api": True}}})
+    assert history.target_changes() == [
+        {"group": "discord", "name": "api", "was": False, "now": True}]
+
+
+def test_target_changes_needs_two_records_with_targets(isolated):
+    assert history.target_changes() == [], "первая запись - сравнивать не с чем"
+    history.append({"state": "full"})
+    assert history.target_changes() == []
+    history.append({"state": "full"})
+    assert history.target_changes() == [], "старый формат без targets"
+    history.append({"state": "full", "targets": {"discord": {"web": True}}})
+    history.append({"state": "full", "targets": {"discord": {"web": True}}})
+    assert history.target_changes() == [], "цель не менялась"
+
+
 # -- api ---------------------------------------------------------------------
 
 @pytest.fixture()

@@ -89,6 +89,58 @@ def test_strategies_when_service_unrecognized_still_lists(app, tmp_path):
     assert app.strategies()["ok"] is True
 
 
+def test_select_run_failed_only_needs_previous_run(app, tmp_path):
+    """Повтор без базы - понятная ошибка, а не пустой перебор."""
+    root = make_install(tmp_path / "zap")
+    app.set_install(root, "settings")
+    res = app.select_run(None, True)
+    assert res["ok"] is False and "проваленных" in res["error"]
+
+
+def test_select_run_failed_only_repeats_only_failed(app, tmp_path, monkeypatch):
+    from core import autoselect
+    root = make_install(tmp_path / "zap")
+    app.set_install(root, "settings")
+    app._select_last = {"results": [
+        {"name": "general (ALT11).bat", "state": "full"},
+        {"name": "general (ALT7).bat", "state": "partial"},
+        {"name": "general (ALT12).bat", "state": "none"}]}
+    seen = {}
+
+    def fake_run(root, strategies=None, log=None, on_progress=None, wait=None):
+        seen["strategies"] = strategies
+        return {"ok": True, "done": len(strategies or []),
+                "total": len(strategies or []),
+                "best": (strategies or [None])[0], "results": []}
+
+    monkeypatch.setattr(autoselect, "run", fake_run)
+    res = app.select_run(None, True)
+    assert res["ok"] is True, res
+    assert seen["strategies"] == ["general (ALT7).bat", "general (ALT12).bat"]
+
+    # после прогона, где всё full, повтор невозможен
+    app._select_last = {"results": [{"name": "general (ALT7).bat",
+                                     "state": "full"}]}
+    res = app.select_run(None, True)
+    assert res["ok"] is False and "проваленных" in res["error"]
+
+
+def test_strategies_reports_best_age(app, tmp_path):
+    """Кэш подбора уходит в окно: возраст и пометка «устарел»."""
+    from core import autoselect
+    root = make_install(tmp_path / "zap")
+    app.set_install(root, "settings")
+    res = app.strategies()
+    assert res["best"] == "" and res["best_age"] is None
+    assert res["best_stale"] is False
+
+    autoselect.save_best(str(root), "general (ALT7).bat")
+    res = app.strategies()
+    assert res["best"] == "general (ALT7).bat"
+    assert res["best_age"] is not None and res["best_age"] < 5
+    assert res["best_stale"] is False
+
+
 def test_set_preset_strategy_validates(app, tmp_path):
     root = make_install(tmp_path / "zap")
     app.set_install(root, "settings")

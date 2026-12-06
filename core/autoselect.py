@@ -19,10 +19,15 @@ UAC на каждую стратегию был бы невыносим.
 from __future__ import annotations
 
 import json
+import subprocess
 import time
 from pathlib import Path
 
 from . import paths, service
+
+# Без CREATE_NO_WINDOW schtasks от GUI-сборки создавал бы
+# мигающее окно консоли при каждом /Query, /End, /Run.
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 # -- помощник (PowerShell) -------------------------------------------------
 # Тот же контракт, что у service_runner: request.json -> result-<token>.json,
 # промежуточные итоги - progress-<token>.json.
@@ -59,7 +64,8 @@ try {
     $token = "$($req.token)"
     $root = "$($req.root)"
     $configs = @($req.configs)
-    LG "select req token=$token configs=$($configs.Count)"
+    $stopOnFull = [bool]$req.stop_on_full
+    LG "select req token=$token configs=$($configs.Count) stop_on_full=$stopOnFull"
 } catch { LG "select request failed: $($_.Exception.Message)" }
 
 $outPath = Join-Path $Work ("result-" + $token + ".json")
@@ -86,7 +92,8 @@ function Test-Cancel { return (Test-Path $CancelPath) }
 $env:NO_UPDATE_CHECK = "1"
 
 function Stop-Winws {
-    Get-Process -Name "winws" -ErrorAction SilentlyContinue | Stop-Process -Force
+    # оба бинаря: 1.x - winws.exe, zapret 2.0.0+ - winws2.exe
+    Get-Process -Name "winws","winws2" -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep -Milliseconds 500
 }
 
@@ -110,10 +117,15 @@ function Test-Http {
 
 # Цели - те же, что в core/probes.py: группы, а не отдельные URL, чтобы
 # результат читался «Discord ok, EA fail» и совпадал с карточкой GUI.
+# Медиа-цели Discord (media/images-ext) здесь НЕ входят намеренно:
+# их глушит провайдер по IP и никакая стратегия это не лечит, а наличие
+# в переборе сделало бы stop_on_full недостижимым - подбор никогда не
+# нашёл бы «полную» стратегию. Медиа меряют обычные пробы (core/probes.py).
 $Targets = @(
     @{ g = "discord"; n = "web";   u = "https://discord.com/" },
     @{ g = "discord"; n = "api";   u = "https://discord.com/api/gateway" },
     @{ g = "youtube"; n = "web";   u = "https://www.youtube.com/" },
+    @{ g = "youtube"; n = "media"; u = "https://redirector.googlevideo.com/videoplayback" },
     @{ g = "ea";      n = "acc";   u = "https://accounts.ea.com/" },
     @{ g = "ea";      n = "id";    u = "https://signin.ea.com/p/ui/identity" },
     @{ g = "ubisoft"; n = "acct";  u = "https://account.ubisoft.com/" }
@@ -136,6 +148,7 @@ $results = @()
 $done = 0
 $total = $configs.Count
 $best = $null
+$early = $false
 try {
     foreach ($cfg in $configs) {
         if (Test-Cancel) { LG "select cancelled at $done"; break }
@@ -151,10 +164,10 @@ try {
         Start-Process -FilePath "cmd.exe" -ArgumentList "/c `"$bat`"" -WorkingDirectory $Root -WindowStyle Hidden | Out-Null
         $up = $false
         for ($i = 0; $i -lt 30 -and -not $up; $i++) {
-            if (Get-Process -Name "winws" -ErrorAction SilentlyContinue) { $up = $true } else { Start-Sleep -Milliseconds 300 }
+            if (Get-Process -Name "winws","winws2" -ErrorAction SilentlyContinue) { $up = $true } else { Start-Sleep -Milliseconds 300 }
         }
         if ($up) {
-            Get-Process -Name "winws" -ErrorAction SilentlyContinue | ForEach-Object {
+            Get-Process -Name "winws","winws2" -ErrorAction SilentlyContinue | ForEach-Object {
                 if ($_.MainWindowHandle -ne 0) {
                     Add-Type -Namespace Diasp -Name Win -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);' -ErrorAction SilentlyContinue
                     [Diasp.Win]::ShowWindow($_.MainWindowHandle, 0) | Out-Null
@@ -172,12 +185,19 @@ try {
         $done++
         Write-Progress ([PSCustomObject]@{ done = $done; total = $total; best = $best; results = $results })
         LG "select $name -> $($m.state) $($m.count)/$($m.total)"
+        # Авто-режиму не нужен полный рейтинг: первая полностью рабочая
+        # стратегия и есть ответ, остальные прогоны только тянут время.
+        if ($row.ok -and $stopOnFull) {
+            LG "select stop on first full"
+            $early = $true
+            break
+        }
     }
 } finally {
     Stop-Winws
 }
 
-Finish ([PSCustomObject]@{ ok = $true; action = "select"; best = $best; results = $results; done = $done; total = $total })
+Finish ([PSCustomObject]@{ ok = $true; action = "select"; best = $best; results = $results; done = $done; total = $total; early = $early })
 '''
 
 
@@ -306,7 +326,8 @@ def _register() -> bool:
     for _ in range(30):
         try:
             out = subprocess.run([schtasks, "/Query", "/TN", "DiaspasSelector"],
-                                 capture_output=True, timeout=25)
+                                 capture_output=True, timeout=25,
+                                 creationflags=_NO_WINDOW)
             if out.returncode == 0:
                 return True
         except (OSError, subprocess.SubprocessError):
@@ -316,11 +337,14 @@ def _register() -> bool:
 
 
 def run(root, strategies: list[str] | None = None, log=None,
-        on_progress=None, wait: float = 600.0) -> dict | None:
+        on_progress=None, wait: float = 600.0,
+        stop_on_full: bool = False) -> dict | None:
     """Перебрать стратегии, вернуть {ok, best, results} или None (нет прав).
 
     strategies - имена файлов; по умолчанию все general*.bat из root.
     on_progress(dict) получает промежуточные итоги: done/total/best/results.
+    stop_on_full - остановиться на первой стратегии, закрышей все цели
+    (авто-режиму рейтинг не нужен, а полный перебор стоит минуты).
     """
     import ctypes
     import os
@@ -353,7 +377,7 @@ def run(root, strategies: list[str] | None = None, log=None,
 
     token = str(int(time.time() * 1000))
     req = {"action": "select", "token": token, "root": str(exec_root),
-           "configs": names}
+           "configs": names, "stop_on_full": bool(stop_on_full)}
     try:
         (work / "request.json").write_text(
             json.dumps(req, ensure_ascii=False), encoding="utf-8")
@@ -368,7 +392,8 @@ def run(root, strategies: list[str] | None = None, log=None,
     def task_ok() -> bool:
         try:
             out = subprocess.run([schtasks, "/Query", "/TN", "DiaspasSelector"],
-                                 capture_output=True, timeout=25)
+                                 capture_output=True, timeout=25,
+                                 creationflags=_NO_WINDOW)
             return out.returncode == 0
         except (OSError, subprocess.SubprocessError):
             return False
@@ -394,12 +419,14 @@ def run(root, strategies: list[str] | None = None, log=None,
             return None
     else:
         subprocess.run([schtasks, "/End", "/TN", "DiaspasSelector"],
-                       capture_output=True, timeout=25)
+                       capture_output=True, timeout=25,
+                       creationflags=_NO_WINDOW)
         time.sleep(1.0)
         started = False
         for _ in range(3):
             out = subprocess.run([schtasks, "/Run", "/TN", "DiaspasSelector"],
-                                 capture_output=True, timeout=30)
+                                 capture_output=True, timeout=30,
+                                 creationflags=_NO_WINDOW)
             if out.returncode == 0:
                 started = True
                 break

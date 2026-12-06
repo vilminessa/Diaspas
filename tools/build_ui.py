@@ -13,12 +13,19 @@ HTML/CSS/JS встраиваются в Python-модуль: exe в onefile не
 from __future__ import annotations
 
 import hashlib
+import json
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "ui_src"
 OUT = ROOT / "ui" / "bundle.py"
+
+# каталог переводов лежит в корне: и сборка, и --check должны его видеть
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from i18n import catalog  # noqa: E402
 
 # порядок встраивания: index.html ссылается на app.css и app.js
 PARTS = ("index.html", "app.css", "app.js")
@@ -35,6 +42,11 @@ def digests() -> dict[str, str]:
     for name in PARTS:
         data = (SRC / name).read_bytes().replace(b"\r\n", b"\n")
         result[name] = hashlib.sha256(data).hexdigest()
+    # каталог переводов - тоже контент: без этой записи --check не заметил бы
+    # смену текстов в i18n.py
+    blob = json.dumps(catalog(), ensure_ascii=False, sort_keys=True,
+                      separators=(",", ":"))
+    result["i18n"] = hashlib.sha256(blob.encode("utf-8")).hexdigest()
     return result
 
 
@@ -50,6 +62,14 @@ def build() -> str:
         raise SystemExit("index.html: нет ссылки на app.js")
     index = index.replace('<link rel="stylesheet" href="app.css">',
                           "<style>\n" + css + "\n</style>")
+    # каталог переводов - до кода окна: app.js читает window.__I18N
+    payload = json.dumps(catalog(), ensure_ascii=False)
+    if "</script" in payload.lower():
+        raise SystemExit("i18n: текст содержит </script> - ломает инлайн")
+    index = index.replace(
+        '<script src="app.js"></script>',
+        f"<script>window.__I18N={payload};</script>\n"
+        '<script src="app.js"></script>')
     index = index.replace('<script src="app.js"></script>',
                           "<script>\n" + js + "\n</script>")
 

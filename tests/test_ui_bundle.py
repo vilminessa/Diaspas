@@ -35,6 +35,23 @@ def test_index_has_required_structure():
         'id="ab-result"',
         'id="modal"',
         'id="top-status"',
+        # смена стратегии: select + применение + авто + применение победителя
+        'id="strategy-select"',
+        'id="btn-apply-strategy"',
+        'id="auto-strategy"',
+        'id="btn-take-best"',
+        # подпись сборки в статус-баре
+        'id="app-version"',
+        # трей: чекбокс включённости и кнопка скрытия окна (без них UI не
+        # показывает, что иконка поднята и что окно можно убрать)
+        'id="tray-enabled"',
+        'id="btn-hide-window"',
+        'id="tray-note"',
+        # событие вкладки от трея («Журнал») - окно может быть скрыто
+        'on("tab"',
+        # IP-исключения в подтверждении пресета (без них защита адреса в UI
+        # не видна: игровые фильтры читают только ipset-exclude)
+        'IP-исключения',
     ):
         assert marker in INDEX_HTML, f"нет {marker}"
 

@@ -69,6 +69,39 @@ def last() -> dict | None:
     return entries[-1] if entries else None
 
 
+def target_changes() -> list[dict]:
+    """«Было/стало» по цели между двумя последними замерами.
+
+    ``tail`` отдаёт старшими первыми: [предыдущий, текущий]. Записи без
+    поцельных данных (старый формат) и первая запись дают пустой список -
+    сравнение не должно ронять диагностику.
+    """
+    entries = tail(2)
+    if len(entries) < 2:
+        return []
+    prev, cur = entries[0], entries[1]
+    prev_t = prev.get("targets")
+    cur_t = cur.get("targets")
+    if not isinstance(prev_t, dict) or not isinstance(cur_t, dict):
+        return []
+    if not prev_t or not cur_t:
+        return []
+    out: list[dict] = []
+    for gname, gmap in cur_t.items():
+        if not isinstance(gmap, dict):
+            continue
+        pmap = prev_t.get(gname)
+        if not isinstance(pmap, dict):
+            continue
+        for tname, now in gmap.items():
+            was = pmap.get(tname)
+            if was is None or bool(was) == bool(now):
+                continue
+            out.append({"group": str(gname), "name": str(tname),
+                        "was": bool(was), "now": bool(now)})
+    return out
+
+
 def clear() -> None:
     try:
         history_file().unlink()

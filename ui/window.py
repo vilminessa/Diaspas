@@ -16,9 +16,10 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from core import abtest, autoselect, presets as presets_mod, probes, release, service
-from core import log as dlog
-from core import paths
+import version
+from core import abtest, autoselect, autoswitch, presets as presets_mod, probes, release, service
+from core import icons, log as dlog
+from core import paths, strategies as strategies_mod, tray
 from i18n import tr
 
 # Период фонового опроса службы (сек): замечает смену стратегии вне Diaspas
@@ -29,7 +30,8 @@ _STATE_POLL_SECONDS = 5.0
 class App(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
-        self.title(tr("app.title"))
+        # подпись сборки в заголовке: по ней видно, из какого тега взят exe
+        self.title(f"{tr('app.title')} - сборка {version.label()}")
         self.geometry("900x720")
         self.minsize(760, 600)
 
@@ -44,6 +46,14 @@ class App(tk.Tk):
         self._last_ab: dict | None = None
         self._last_select: dict | None = None
         self._last_probe_report: dict | None = None
+        self._strategy_infos: list[strategies_mod.StrategyInfo] = []
+        self._auto_checked = False      # авто при старте - один раз на сессию
+        self._auto_running = False
+        # трей: иконка после успешной регистрации, скрыто ли окно, идущие
+        # операции трея (повторный клик той же операции отказывается)
+        self._tray: tray.Tray | None = None
+        self._tray_busy: set[str] = set()
+        self._hidden = False
 
         # фоновое обновление состояния: замечает изменения, сделанные вне
         # Diaspas (service.bat, автозапуск после перезагрузки ПК)
@@ -51,6 +61,9 @@ class App(tk.Tk):
         self._warned_drift = False
 
         self._build()
+        self.log("info", f"запуск интерфейса (Tkinter) - сборка {version.label()}")
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
+        self._set_icon()
         self.after(120, self._pump)
         self.after(200, self._initial_state)
         self._start_state_polling()
@@ -95,6 +108,41 @@ class App(tk.Tk):
         self._release_var = tk.StringVar(value="")
         ttk.Label(row, textvariable=self._release_var,
                   foreground="#666").pack(side="left", padx=(10, 0))
+
+        # смена стратегии: ручная (combobox) + авто-режим
+        srow = ttk.Frame(card)
+        srow.pack(fill="x", pady=(6, 0))
+        self._strategy_combo = ttk.Combobox(srow, width=24, state="readonly",
+                                            values=[])
+        self._strategy_combo.pack(side="left")
+        self._strategy_btn = ttk.Button(srow, text=tr("strategies.apply"),
+                                        command=self.apply_strategy)
+        self._strategy_btn.pack(side="left", padx=(6, 0))
+        self._auto_var = tk.BooleanVar(value=False)
+        self._auto_check = ttk.Checkbutton(srow, text=tr("strategies.auto"),
+                                           variable=self._auto_var,
+                                           command=self.toggle_auto)
+        self._auto_check.pack(side="left", padx=(6, 0))
+        self._strategy_note = tk.StringVar(value="")
+        ttk.Label(srow, textvariable=self._strategy_note, foreground="#666",
+                  wraplength=420, justify="left").pack(side="left",
+                                                       padx=(10, 0))
+
+        # трей: иконка + скрытие окна (обход при этом не выключается)
+        trow = ttk.Frame(card)
+        trow.pack(fill="x", pady=(6, 0))
+        self._tray_var = tk.BooleanVar(value=tray.enabled())
+        self._tray_check = ttk.Checkbutton(
+            trow, text=tr("tray.enabled"), variable=self._tray_var,
+            command=self.toggle_tray)
+        self._tray_check.pack(side="left")
+        self._tray_hide_btn = ttk.Button(trow, text=tr("tray.hide"),
+                                         command=self.hide_window)
+        self._tray_hide_btn.pack(side="left", padx=(6, 0))
+        self._tray_note = tk.StringVar(value=tr("tray.note"))
+        ttk.Label(trow, textvariable=self._tray_note, foreground="#666",
+                  wraplength=360, justify="left").pack(side="left",
+                                                       padx=(10, 0))
 
         # 2. пресеты
         pf = ttk.LabelFrame(root, text=tr("presets.title"), padding=8)
@@ -160,6 +208,10 @@ class App(tk.Tk):
                                       command=autoselect.cancel,
                                       state="disabled")
         self._cancel_btn.pack(side="left", padx=(6, 0))
+        self._best_apply_btn = ttk.Button(row3, text=tr("select.use"),
+                                          command=self.apply_best_selected,
+                                          state="disabled")
+        self._best_apply_btn.pack(side="left", padx=(6, 0))
         self._select_best = tk.StringVar(value=tr("select.none"))
         ttk.Label(row3, textvariable=self._select_best).pack(side="left",
                                                              padx=(10, 0))
@@ -187,6 +239,18 @@ class App(tk.Tk):
             self._append_log("old", line)
 
     # -- журнал и мост потоков ---------------------------------------------
+
+    def _set_icon(self) -> None:
+        """Значок окна и панели задач: ICO той же метки, что в трее.
+
+        Tk грузит .ico сам (не нашим ctypes-клэем), поэтому путь temp-файла
+        достаточно. Отказ (нет десктопа, кривой ICO) - только журнал.
+        """
+        try:
+            self.iconbitmap(str(icons.temp_ico_file(icons.WINDOW_INK)))
+            self.log("info", "иконка окна: метка из ICO")
+        except Exception:  # noqa: BLE001 - иконка окна не валит GUI
+            dlog.exception("иконка окна")
 
     def log(self, level: str, text: str) -> None:
         """Потокобезопасная запись: в окно (очередь) и на диск.
@@ -223,10 +287,22 @@ class App(tk.Tk):
                     self._render_progress(payload[0])
                 elif kind == "select_done":
                     self._render_select_done(payload[0])
+                elif kind == "auto_done":
+                    self._render_auto(payload[0])
                 elif kind == "busy":
                     self._set_busy(payload[0])
                 elif kind == "release":
                     self._release_var.set(payload[0])
+                elif kind == "tray_show":
+                    self._show_window()
+                elif kind == "tray_hide":
+                    self._hide_window()
+                elif kind == "tray_exit":
+                    self._stop_tray()
+                    self.destroy()
+                elif kind == "tray_mode":
+                    self._auto_var.set(payload[0] == strategies_mod.AUTO)
+                    self._sync_strategy_controls()
                 elif kind == "error":
                     messagebox.showerror("Diaspas", payload[0], parent=self)
         except queue.Empty:
@@ -243,6 +319,23 @@ class App(tk.Tk):
             btn.configure(state=state)
         self._strategy_combo.configure(state="disabled" if busy else "readonly")
         self._cancel_btn.configure(state="normal" if busy else "disabled")
+        self._sync_strategy_controls()
+
+    def _sync_strategy_controls(self) -> None:
+        """Доступность контролов стратегии: занято, авто-режим, нет папки.
+
+        В авто-режиме ручная смена заблокирована - пользователь видит, что
+        стратегию выбирает подбор, а не он (в webview та же логика).
+        """
+        auto = strategies_mod.mode() == strategies_mod.AUTO
+        no_dir = self._zapret_root is None
+        locked = self._busy or auto or no_dir
+        self._strategy_combo.configure(
+            state="disabled" if locked else "readonly")
+        self._strategy_btn.configure(
+            state="disabled" if locked else "normal")
+        self._auto_check.configure(
+            state="disabled" if self._busy or no_dir else "normal")
 
     def _bg(self, fn, *args, **kwargs) -> None:
         """Запустить в фоне; исходная ошибка попадает в журнал (с диска)."""
@@ -322,32 +415,7 @@ class App(tk.Tk):
         for key, btn in self._preset_buttons.items():
             btn.configure(text=self._preset_title(key)
                           + (" ●" if key == active else ""))
-        self._refresh_strategy_list(state, root)
-
-    def _refresh_strategy_list(self, state: service.ServiceState,
-                               root: Path | None) -> None:
-        """Список стратегий активной установки + фактическая стратегия.
-
-        Подсвечивается то, что реально стоит в службе, а не то, что
-        Diaspas когда-то хотел поставить: иначе «Применить стратегию»
-        висит на уже выбранном пункте.
-        """
-        if root is None:
-            self._strategy_combo.configure(values=[])
-            self._strategy_combo.set("")
-            self._strategy_var.set(tr("status.no_dir"))
-            return
-        try:
-            names = presets_mod.available_strategies(root)
-            current = presets_mod.current_strategy_file(root, state)
-        except Exception:  # noqa: BLE001 - список не должен ронять карточку
-            names, current = [], ""
-        self._strategy_combo.configure(values=names)
-        chosen = current or (names[0] if names else "")
-        self._strategy_combo.set(chosen)
-        self._strategy_var.set(
-            f"сейчас: {paths.strategy_label(current)}" if current
-            else "стратегий в установке нет")
+        self._render_strategy(state, root)
 
     def _target_preset(self):
         """Пресет, к которому привязывается выбор стратегии.
@@ -362,50 +430,50 @@ class App(tk.Tk):
             preset = next((p for p in presets if not p.off), None)
         return preset
 
-    def apply_strategy(self) -> None:
-        """Сменить стратегию пресета и пересоздать службу."""
-        if self._busy:
-            return
-        if self._zapret_root is None:
-            messagebox.showwarning("Diaspas", tr("err.no_dir"), parent=self)
-            return
-        strategy = self._strategy_combo.get()
-        if not strategy:
-            messagebox.showinfo("Diaspas", "В установке нет стратегий",
-                                parent=self)
-            return
-        preset = self._target_preset()
-        if preset is None:
-            messagebox.showinfo("Diaspas", "Нет рабочего пресета для смены "
-                                           "стратегии", parent=self)
-            return
-        if messagebox.askyesno(
-                "Diaspas",
-                f"Применить стратегию {paths.strategy_label(strategy)} "
-                f"к пресету «{preset.title}»? Служба будет пересоздана.\n\n"
-                f"Выбор запомнится для этой установки.",
-                parent=self) is not True:
-            return
-        self._preset_hint.set(f"стратегия {paths.strategy_label(strategy)} "
-                              f"для «{preset.title}»")
-        self._bg(self._apply_strategy_worker, preset, strategy)
+    def _render_strategy(self, state: service.ServiceState,
+                         root: Path | None) -> None:
+        """Список стратегий, текущая, режим и пауза автоподбора."""
+        infos = strategies_mod.list_strategies(root, state.strategy)
+        self._strategy_infos = infos
+        self._strategy_combo.configure(values=[i.label for i in infos])
+        idx = next((k for k, i in enumerate(infos) if i.active), -1)
+        if idx >= 0:
+            self._strategy_combo.current(idx)
+        else:
+            self._strategy_combo.set(state.strategy or "")
 
-    def _apply_strategy_worker(self, preset, strategy: str) -> None:
-        """Записать выбор по установке и применить пресет с новой стратегией."""
-        self._q.put(("busy", True))
-        try:
-            presets_mod.set_strategy(preset.key, strategy, self._zapret_root)
-            fresh = next((p for p in presets_mod.load_presets(self._zapret_root)
-                          if p.key == preset.key), None)
-            if fresh is None:
-                self._q.put(("error", f"пресет {preset.key!r} не найден"))
-                return
-            res = presets_mod.apply(fresh, self._zapret_root, log=self.log)
-            if not res.get("ok"):
-                self._q.put(("error", str(res.get("error"))))
-            self._state_worker()
-        finally:
-            self._q.put(("busy", False))
+        current = next((i.file for i in infos if i.active), "")
+        if root is None:
+            self._strategy_var.set(tr("status.no_dir"))
+        elif current:
+            self._strategy_var.set(f"сейчас: {paths.strategy_label(current)}")
+        else:
+            self._strategy_var.set(
+                "не выбрана" if infos else "стратегий в установке нет")
+
+        auto = strategies_mod.mode() == strategies_mod.AUTO
+        self._auto_var.set(auto)
+        self._sync_strategy_controls()
+
+        parts: list[str] = []
+        if auto:
+            parts.append(tr("strategies.auto_on"))
+            left = autoswitch.cooldown_left()
+            if left > 0:
+                parts.append(tr("strategies.auto_cooldown", minutes=left // 60))
+        else:
+            parts.append(tr("strategies.manual"))
+        last = autoswitch.last_strategy()
+        if last:
+            parts.append(tr("strategies.auto_last",
+                            label=paths.strategy_label(last)))
+        self._strategy_note.set(" · ".join(parts))
+
+        # Авто при старте: проверяем доступность и, если есть сбои, подбираем
+        # стратегию. Один раз на сессию, только когда служба работает.
+        if auto and state.running and not self._auto_checked:
+            self._auto_checked = True
+            self._bg(self._auto_worker)
 
     def _preset_title(self, key: str) -> str:
         for preset in self._preset_list:
@@ -499,6 +567,122 @@ class App(tk.Tk):
         """Обновить состояние прямо в текущем фоновом потоке."""
         self._state_worker()
 
+    # -- смена стратегии ---------------------------------------------------
+
+    def apply_strategy(self) -> None:
+        """Поставить стратегию из combobox; режимы установки не меняются."""
+        if self._busy or self._zapret_root is None:
+            return
+        idx = self._strategy_combo.current()
+        if idx < 0 or idx >= len(self._strategy_infos):
+            messagebox.showwarning("Diaspas", tr("strategies.pick"),
+                                   parent=self)
+            return
+        info = self._strategy_infos[idx]
+        if info.active:
+            messagebox.showinfo("Diaspas", tr("strategies.already_active"),
+                                parent=self)
+            return
+        if messagebox.askyesno("Diaspas",
+                               tr("strategies.apply_confirm", label=info.label),
+                               parent=self) is not True:
+            return
+        self._bg(self._strategy_worker, info.file)
+
+    def apply_best_selected(self) -> None:
+        """«Взять эту»: применить победителя перебора как ручную стратегию."""
+        if self._busy or self._zapret_root is None:
+            return
+        best = (self._last_select or {}).get("best")
+        if not best:
+            return
+        if messagebox.askyesno("Diaspas",
+                               tr("strategies.best_confirm",
+                                  label=paths.strategy_label(str(best))),
+                               parent=self) is not True:
+            return
+        self._bg(self._strategy_worker, str(best))
+
+    def _strategy_worker(self, strategy_file: str) -> None:
+        self._q.put(("busy", True))
+        try:
+            res = strategies_mod.apply(self._zapret_root, strategy_file,
+                                       log=self.log)
+            if not res.get("ok"):
+                self._q.put(("error", str(res.get("error"))))
+            # успех уже записан в журнал из core.strategies.apply
+            self.check_state_no_bg()
+        finally:
+            self._q.put(("busy", False))
+
+    def toggle_auto(self) -> None:
+        want = (strategies_mod.AUTO if self._auto_var.get()
+                else strategies_mod.MANUAL)
+        if want == strategies_mod.AUTO:
+            if messagebox.askyesno("Diaspas", tr("strategies.auto_confirm"),
+                                   parent=self) is not True:
+                self._auto_var.set(False)
+                self._sync_strategy_controls()
+                return
+        strategies_mod.set_mode(want)
+        self.log("info", tr("strategies.mode_set",
+                            mode="авто" if want == strategies_mod.AUTO else "ручной"))
+        self._sync_strategy_controls()
+        self._state_worker()
+
+    def _auto_worker(self, report: dict | None = None,
+                     force: bool = False) -> None:
+        """Автоцикл: пробы → перебор с остановкой на первой рабочей → применение."""
+        if self._auto_running or self._zapret_root is None:
+            return
+        self._auto_running = True
+        self._q.put(("busy", True))
+        try:
+            def on_progress(data: dict) -> None:
+                self._q.put(("progress", {**data, "auto": True}))
+
+            res = autoswitch.run(self._zapret_root, report=report, force=force,
+                                 log=self.log, on_progress=on_progress,
+                                 wait=900)
+            self._q.put(("auto_done", res))
+            if res.get("probes"):
+                self._q.put(("probes", res["probes"]))
+            # уведомление трея: результат виден, даже когда окно скрыто
+            if res.get("applied"):
+                self._tray_notify("Diaspas",
+                                  f"авто: применена {res.get('label') or ''}")
+            elif not res.get("ok"):
+                self._tray_notify("Diaspas",
+                                  f"автоподбор: {res.get('error') or 'не удалось'}")
+            self._state_worker()
+        finally:
+            self._auto_running = False
+            self._q.put(("busy", False))
+
+    def _render_auto(self, res: dict) -> None:
+        if not res.get("ok"):
+            text = res.get("error") or tr("strategies.auto_off")
+            self._select_best.set(f"{tr('select.best')}: {text}")
+            return
+        if res.get("applied"):
+            label = res.get("label") or paths.strategy_label(
+                str(res.get("best") or ""))
+            # вывод уже в журнале из core.autoswitch.run
+            self._select_best.set(tr("strategies.auto_applied", label=label))
+        else:
+            reason = res.get("reason") or ""
+            text = {
+                "off": tr("strategies.auto_off"),
+                "full": tr("strategies.auto_full"),
+                "cooldown": tr("strategies.auto_cooldown",
+                               minutes=int(res.get("cooldown_left") or 0) // 60),
+                "preset_off": tr("strategies.auto_preset_off"),
+                "none": tr("strategies.auto_none"),
+                "already": tr("strategies.auto_already"),
+            }.get(reason, reason)
+            self._select_best.set(f"авто: {text}")
+        self._sync_strategy_controls()
+
     # -- пробы и A/B ---------------------------------------------------------
 
     def run_probes(self) -> None:
@@ -512,6 +696,17 @@ class App(tk.Tk):
             self._probe_var.set(tr("probe.running"))
             report = probes.probe_all(timeout=6.0)
             self._q.put(("probes", report))
+            failed = probes.failed_targets(report)
+            if failed and strategies_mod.mode() != strategies_mod.AUTO:
+                # в ручном режиме никто не подбирает - уведомление говорит,
+                # что сбой есть и требует решения
+                self._tray_notify("Diaspas",
+                                  f"цели не отвечают: {', '.join(failed)[:60]}")
+            # В авто-режиме сбой проб - триггер: подбор и применение
+            # лучшей стратегии прямо в этом же фоновом потоке.
+            if (strategies_mod.mode() == strategies_mod.AUTO
+                    and report.get("state") != "full" and report.get("total")):
+                self._auto_worker(report=report)
         finally:
             self._q.put(("busy", False))
 
@@ -627,8 +822,9 @@ class App(tk.Tk):
             self._progress.configure(mode="determinate")
         self._progress.configure(maximum=max(total, 1), value=done)
         best = data.get("best")
+        prefix = "авто: " if data.get("auto") else ""
         self._select_best.set(
-            f"{tr('select.progress', done=done, total=total)}  "
+            f"{prefix}{tr('select.progress', done=done, total=total)}  "
             f"{tr('select.best')}: {best or '—'}")
         # журнал по ходу: последняя стратегия из прогресса
         results = data.get("results") or []
@@ -655,32 +851,269 @@ class App(tk.Tk):
             self.log("info",
                      f" {mark} {row['label']:<16} {row['state']:<8} "
                      f"{row['count']}/{row['total']} {groups}")
-        # предложить применить лучший пресет со стратегией-победителем
+        # победитель: кнопка «Взять эту» и сразу предложение применить
         if best:
+            self._best_apply_btn.configure(state="normal")
             self._offer_best(best)
+        else:
+            self._best_apply_btn.configure(state="disabled")
 
     def _offer_best(self, strategy_file: str) -> None:
-        """После перебора: подставить победителя в пресет Apex/EA (или первый)."""
-        target = None
-        for preset in self._preset_list:
-            if preset.key == "apex_ea":
-                target = preset
-                break
-        if target is None:
+        """После перебора: предложить поставить победителя службой.
+
+        Раньше подставлялось в пресет Apex/EA - это меняло ещё и режимы
+        (Game Filter, IPSet, списки), хотя перебор проверял только стратегию.
+        """
+        label = paths.strategy_label(strategy_file)
+        if messagebox.askyesno("Diaspas",
+                               tr("strategies.best_confirm", label=label),
+                               parent=self) is True:
+            self._bg(self._strategy_worker, strategy_file)
+
+    # -- трей -------------------------------------------------------------
+
+    def _tray_state(self) -> dict:
+        """Словарь для модели меню - те же ключи, что у ``App.state`` webview."""
+        st = service.state()
+        current = None
+        if self._zapret_root is not None:
+            try:
+                current = presets_mod.current_preset(
+                    self._zapret_root, st,
+                    active_key=presets_mod.active_preset_key())
+            except Exception:  # noqa: BLE001 - распознавание не валит меню
+                current = None
+        strategy_file = strategies_mod.current_file(self._zapret_root, st)
+        return {
+            "dir_ok": self._zapret_root is not None,
+            "installed": st.installed,
+            "running": st.running,
+            "strategy": st.strategy,
+            "strategy_label": (paths.strategy_label(strategy_file)
+                               if strategy_file else (st.strategy or "")),
+            "strategy_mode": strategies_mod.mode(),
+            "preset_key": current.key if current else None,
+            "preset_title": current.title if current else None,
+            "auto_cooldown_left": autoswitch.cooldown_left(),
+            "auto_last_strategy": autoswitch.last_strategy(),
+            "strategies": [{"file": info.file, "label": info.label,
+                            "active": info.active}
+                           for info in self._strategy_infos],
+        }
+
+    def _tray_spec(self) -> tray.TraySpec:
+        presets = [{"key": p.key, "title": p.title, "off": p.off}
+                   for p in presets_mod.load_presets()]
+        return tray.tray_model(self._tray_state(), presets,
+                               busy={"auto": self._auto_running,
+                                     "select": bool(self._busy)},
+                               last_probes=self._last_probe_report)
+
+    def tray_action(self, action: str) -> dict:
+        """Пункт меню трея -> операция. Долгие уходят в фон: цикл трея не может
+        ждать минуты, а виджет обновится через очередь."""
+        ops = _TrayOps(self)
+        if tray.is_heavy(action):
+            if action in self._tray_busy or (action == tray.AUTO_RUN
+                                             and self._auto_running):
+                return {"ok": False, "error": "операция уже выполняется"}
+            self._tray_busy.add(action)
+
+            def worker() -> None:
+                try:
+                    self.log("info", f"трей: {action}")
+                    res = tray.handle(action, ops)
+                    if not res.get("ok"):
+                        self.log("error", f"трей {action}: {res.get('error')}")
+                except Exception:  # noqa: BLE001
+                    self.log("exception", f"трей {action}")
+                finally:
+                    self._tray_busy.discard(action)
+                    self._tray_update()
+
+            threading.Thread(target=worker, daemon=True).start()
+            return {"ok": True, "started": action}
+
+        res = tray.handle(action, ops)
+        self._tray_update()
+        return res
+
+    def _tray_update(self) -> None:
+        if self._tray:
+            try:
+                self._tray.update()
+            except Exception:  # noqa: BLE001
+                dlog.exception("обновление трея")
+
+    def _tray_notify(self, title: str, text: str) -> None:
+        """Уведомление трея + запись в журнал (журнал - источник правды)."""
+        self.log("info", f"уведомление: {title} · {text}")
+        if self._tray:
+            try:
+                self._tray.notify(title, text)
+            except Exception:  # noqa: BLE001
+                dlog.exception("уведомление трея")
+
+    def start_tray(self) -> dict:
+        """Поднять иконку; мягкий отказ - GUI работает как без трея."""
+        if self._tray:
+            return {"ok": True, "hwnd": self._tray.hwnd}
+        holder = tray.Tray(self._tray_spec, self.tray_action,
+                           log=lambda text: self.log("warning", text))
+        res = holder.start()
+        if res.get("ok"):
+            self._tray = holder
+            self.log("info",
+                     f"трей: иконка зарегистрирована (hwnd={res.get('hwnd')}, {holder.icon_kind})")
+            self._tray_note.set(tr("tray.note"))
+            self._tray_hide_btn.configure(state="normal")
+        else:
+            reason = res.get("error") or "неизвестно"
+            self.log("warning", tr("tray.unavailable", reason=reason))
+            self._tray_note.set(tr("tray.unavailable", reason=reason))
+            self._tray_hide_btn.configure(state="disabled")
+        return res
+
+    def _stop_tray(self) -> None:
+        if self._tray:
+            self._tray.quit()
+            self._tray.join(2.0)
+            self._tray = None
+
+    def toggle_tray(self) -> None:
+        """Чекбокс «Скрывать в трей»."""
+        flag = tray.set_enabled(bool(self._tray_var.get()))
+        if flag:
+            res = self.start_tray()
+            self.log("info", tr("tray.on"))
+            if not res.get("ok"):
+                self._tray_var.set(False)      # отказ - чекбокс не врёт
+        else:
+            self._stop_tray()
+            self._tray_hide_btn.configure(state="disabled")
+            self.log("info", tr("tray.off"))
+        self._tray_update()
+
+    def hide_window(self) -> None:
+        """Кнопка «Скрыть окно»: обход и автоциклы продолжают работать."""
+        if not tray.enabled() or not self._tray:
+            messagebox.showwarning("Diaspas", tr("tray.off"), parent=self)
             return
-        from dataclasses import replace
-        candidate = replace(target, strategy=strategy_file,
-                            title=f"{target.title} ({paths.strategy_label(strategy_file)})")
-        if messagebox.askyesno(
-                "Diaspas",
-                f"Лучшая стратегия: {paths.strategy_label(strategy_file)}.\n"
-                f"Применить пресет «{candidate.title}» с ней?",
-                parent=self) is True:
-            self._bg(self._apply_worker, candidate)
+        self._q.put(("tray_hide",))
+
+    def _hide_window(self) -> None:
+        self.withdraw()
+        self._hidden = True
+        self.log("info", tr("tray.hidden"))
+        self._tray_update()
+
+    def _show_window(self) -> None:
+        self.deiconify()
+        self.lift()
+        self._hidden = False
+        self.log("info", tr("tray.shown"))
+        self._tray_update()
+
+    def _on_close(self) -> None:
+        """Крестик = выход: иконку убираем, службу zapret не трогаем."""
+        self._stop_tray()
+        self.destroy()
 
 
-def main() -> int:
+class _TrayOps:
+    """Адаптер трея к Tk: тот же набор операций, что у webview-App.
+
+    Подтверждений нет - пункт меню выбран осознанно; исключение только
+    «Выход» при работающем обходе. Долгие операции уходят в ``_bg`` и
+    возвращаются в UI через очередь.
+    """
+
+    def __init__(self, app: "App") -> None:
+        self._app = app
+
+    def apply_preset(self, key: str) -> dict:
+        preset = next((p for p in presets_mod.load_presets()
+                       if p.key == key), None)
+        if preset is None:
+            return {"ok": False, "error": f"пресет {key!r} не найден"}
+        if self._app._zapret_root is None:
+            return {"ok": False, "error": tr("err.no_dir")}
+        self._app._bg(self._app._apply_worker, preset)
+        return {"ok": True, "started": key}
+
+    def apply_strategy(self, file: str) -> dict:
+        if self._app._zapret_root is None:
+            return {"ok": False, "error": tr("err.no_dir")}
+        self._app._bg(self._app._strategy_worker, str(file))
+        return {"ok": True, "started": str(file)}
+
+    def mode(self) -> str:
+        return strategies_mod.mode()
+
+    def set_mode(self, mode: str) -> dict:
+        value = str(mode or "").strip().lower()
+        if value not in (strategies_mod.MANUAL, strategies_mod.AUTO):
+            return {"ok": False, "error": f"неизвестный режим {value!r}"}
+        if not strategies_mod.set_mode(value):
+            return {"ok": False, "error": "режим не сохранён"}
+        self._app.log("info", tr("strategies.mode_set",
+                                 mode="авто" if value == strategies_mod.AUTO
+                                 else "ручной"))
+        self._app._q.put(("tray_mode", value))
+        return {"ok": True, "mode": value}
+
+    def auto_run(self, force: bool = False) -> dict:
+        if self._app._zapret_root is None:
+            return {"ok": False, "error": tr("err.no_dir")}
+        self._app._bg(self._app._auto_worker, None, force)
+        return {"ok": True, "started": "auto"}
+
+    def check_and_autofix(self) -> dict:
+        """Пробы; сбой в режиме «авто» сам запускает подбор (_probes_worker)."""
+        if self._app._zapret_root is None:
+            return {"ok": False, "error": tr("err.no_dir")}
+        self._app._bg(self._app._probes_worker)
+        return {"ok": True, "started": "probes"}
+
+    def show_window(self, tab: str | None = None) -> dict:
+        self._app._q.put(("tray_show", tab))
+        return {"ok": True}
+
+    def hide_window(self) -> dict:
+        self._app._q.put(("tray_hide",))
+        return {"ok": True}
+
+    def exit_app(self) -> dict:
+        if service.state().running and not tray.confirm(
+                "Выход", tr("tray.exit_confirm")):
+            self._app.log("info", "выход из трея отменён")
+            return {"ok": True, "cancelled": True}
+        self._app.log("info", "выход из трея: закрытие приложения")
+        self._app._q.put(("tray_exit",))
+        return {"ok": True}
+
+
+def main(hidden: bool = False) -> int:
+    """Tk-резерв: тот же трей, что в webview, и тот же одиночный экземпляр.
+
+    Проверка экземпляра - до создания окна: второй запуск не должен показывать
+    своё окно и запускать второй автоцикл.
+    """
     app = App()
+    if tray.enabled():
+        claim = tray.Tray(app._tray_spec, app.tray_action,
+                          log=lambda text: app.log("warning", text)
+                          ).claim_singleton()
+        if claim.get("ok") and not claim.get("owner"):
+            app.log("info", tr("tray.second_instance"))
+            app.destroy()
+            return 0
+        if claim.get("ok"):
+            app.start_tray()
+        else:
+            app.log("warning", f"трей: {claim.get('error')}")
+    if hidden:
+        app.after(150, app.hide_window)
 
     def on_closing() -> None:
         app._running = False
@@ -688,4 +1121,5 @@ def main() -> int:
 
     app.protocol("WM_DELETE_WINDOW", on_closing)
     app.mainloop()
+    app._stop_tray()
     return 0

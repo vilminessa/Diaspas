@@ -7,7 +7,10 @@
 * режим IPSet (``lists/ipset-all.txt``): any (пустой файл), none (заглушка
   203.0.113.113/32), loaded (реальный список из бэкапа);
 * какие домены дописать в пользовательские списки - например ``ea.com``
-  в исключения, чтобы zapret не трогал авторизацию EA.
+  в исключения, чтобы zapret не трогал авторизацию EA;
+* какие IP (CIDR) дописать в ``ipset-exclude-user.txt`` - единственное, что
+  защищает адрес от десинка в правилах игрового фильтра: там нет
+  ``--hostlist-exclude``, поэтому домен для них ничего не значит.
 
 Применение пресета идёт по шагам без прав (запись файлов - пользовательские
 списки), а пересоздание службы уходит в service.run_action с UAC-обходом.
@@ -21,13 +24,14 @@ Flowseal, ``preset*.cmd`` в win-bundle). Переопределения хра�
 
 from __future__ import annotations
 
+import ipaddress
 import re
 import shutil
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from . import batparser, service
+from . import service, strategies
 
 # Заглушка IPSet-режима «none»: адрес TEST-NET, которого нет в реальном
 # трафике - ни один пакет не совпадёт со списком (так делает service.bat).
@@ -42,6 +46,7 @@ class Preset:
     game_filter: str = ""         # all | tcp | udp | "" (не трогать)
     ipset: str = ""               # any | none | loaded | "" (не трогать)
     exclude_domains: tuple[str, ...] = ()    # в list-exclude-user.txt
+    exclude_ips: tuple[str, ...] = ()        # в ipset-exclude-user.txt (CIDR)
     general_domains: tuple[str, ...] = ()    # в list-general-user.txt
     description: str = ""
 
@@ -251,6 +256,7 @@ def load_presets(root: Path | str | None = None) -> list[Preset]:
                 game_filter=str(item.get("game_filter") or ""),
                 ipset=str(item.get("ipset") or ""),
                 exclude_domains=tuple(item.get("exclude_domains") or ()),
+                exclude_ips=tuple(item.get("exclude_ips") or ()),
                 general_domains=tuple(item.get("general_domains") or ()),
                 description=str(item.get("description") or ""),
             ), overrides.get(key, ""), root))
@@ -374,18 +380,19 @@ def _write_ipset(root: Path, mode: str) -> None:
                 "«Update IPSet List» в service.bat или выберите any")
 
 
-def _merge_domains(path: Path, domains: tuple[str, ...]) -> None:
-    """Дописать домены в пользовательский список, не задевая чужие строки.
+def _merge_entries(path: Path, entries: tuple[str, ...]) -> None:
+    """Дописать строки в пользовательский список, не задевая чужие.
 
-    Домен добавляется один раз; комментарий-заголовок Diaspas ставится
-    при первой вставке, чтобы потом можно было отличить своё от чужого.
+    Работает и с доменами, и с CIDR: запись добавляется один раз, а
+    комментарий-заголовок Diaspas ставится при первой вставке, чтобы потом
+    можно было отличить своё от чужого.
     """
-    if not domains:
+    if not entries:
         return
     existing = path.read_text(encoding="utf-8",
                               errors="replace").splitlines() if path.is_file() else []
     present = {line.strip().lower() for line in existing}
-    missing = [d for d in domains if d.lower() not in present]
+    missing = [d for d in entries if d.lower() not in present]
     if not missing:
         return
     if existing and existing[-1].strip():
@@ -398,8 +405,13 @@ def _merge_domains(path: Path, domains: tuple[str, ...]) -> None:
     path.write_text("\r\n".join(existing) + "\r\n", encoding="utf-8")
 
 
-def apply_files(root: Path, preset: Preset) -> None:
+def apply_files(root: Path, preset: Preset,
+                strategy_file: str | None = None) -> None:
     """Всё, что можно сделать без прав: флаги, ipset, пользовательские списки.
+
+    ``strategy_file`` - стратегия, которую собираются ставить (выбор
+    пользователя из :mod:`core.strategies`); по умолчанию - стратегия пресета.
+    Проверяется существование именно того файла, который будет установлен.
 
     Для winws-layout (bol-van win-bundle) файловой структуры нет:
     ни lists\\ с user-списками, ни флагов Game Filter/IPSet - winws
@@ -414,32 +426,44 @@ def apply_files(root: Path, preset: Preset) -> None:
             # стратегия winws-layout - файл preset*.cmd, а не general*.bat
             info = installs.detect_layout(root)
             winws_dir = info["winws_dir"] or root
-            if preset.strategy and not (winws_dir / preset.strategy).is_file():
+            wanted = strategy_file or preset.strategy
+            if wanted and not (winws_dir / wanted).is_file():
                 names = ", ".join(available_strategies(root)) or "нет ни одной"
                 raise FileNotFoundError(
-                    f"в win-bundle установке нет {preset.strategy}: аргументы "
+                    f"в win-bundle установке нет {wanted}: аргументы "
                     f"winws задают preset*.cmd; доступны: {names} - "
                     f"выберите стратегию в селекторе")
         return
 
     ensure_user_lists(root)   # до всего: без них winws не стартует
+    strategy = preset.strategy if strategy_file is None else strategy_file
     if not preset.off:
-        if preset.strategy and not (root / preset.strategy).is_file():
-            raise FileNotFoundError(f"нет стратегии {preset.strategy}")
+        if strategy and not (root / strategy).is_file():
+            raise FileNotFoundError(f"нет стратегии {strategy}")
         _write_flag(root, preset.game_filter)
         _write_ipset(root, preset.ipset)
-    _merge_domains(root / "lists" / "list-exclude-user.txt",
+    _merge_entries(root / "lists" / "list-exclude-user.txt",
                    preset.exclude_domains)
-    _merge_domains(root / "lists" / "list-general-user.txt",
+    _merge_entries(root / "lists" / "ipset-exclude-user.txt",
+                   preset.exclude_ips)
+    _merge_entries(root / "lists" / "list-general-user.txt",
                    preset.general_domains)
 
 
-def apply(preset: Preset, root: Path, log=None) -> dict:
-    """Полное применение: файлы (без прав) + служба (через помощника)."""
+def apply(preset: Preset, root: Path, log=None,
+          strategy: str | None = None) -> dict:
+    """Полное применение: файлы (без прав) + служба (через помощника).
+
+    Стратегия берётся из выбора пользователя (:func:`strategies.resolve`),
+    если такой выбор есть: ``Preset.strategy`` - значение по умолчанию, а
+    не приказ. ``strategy`` переобходит оба источника (одноразовый выбор,
+    например победитель перебора стратегий).
+    """
+    effective = strategy or strategies.resolve(preset.strategy, root)
     if log:
         log("info", f"пресет «{preset.title}»: подготовка файлов")
     try:
-        apply_files(root, preset)
+        apply_files(root, preset, effective)
     except (OSError, FileNotFoundError) as exc:
         if log:
             log("error", str(exc))
@@ -451,39 +475,28 @@ def apply(preset: Preset, root: Path, log=None) -> dict:
         res = service.remove(log=log)
         return _finish(preset, res, log)
 
-    # Портовые диапазоны Game Filter: "12" у service.bat = фильтр выключен.
-    gf = preset.game_filter if preset.game_filter in ("all", "tcp", "udp") else ""
-    tcp = "1024-65535" if gf in ("all", "tcp") else "12"
-    udp = "1024-65535" if gf in ("all", "udp") else "12"
-
-    from . import installs
     from . import cmdparser
+    from . import installs
     info = installs.detect_layout(root)
     if info["layout"] == installs.LAYOUT_WINWS:
         # winws-layout: winws.exe рядом с preset*.cmd, аргументы из него
         winws_dir = info["winws_dir"] or Path(root)
         if log:
             log("info", f"пересоздание службы (winws-layout): "
-                        f"{preset.strategy}")
+                        f"{effective}")
         try:
-            args = cmdparser.parse_preset(winws_dir / preset.strategy)
+            args = cmdparser.parse_preset(winws_dir / effective)
         except cmdparser.CmdParseError as exc:
             if log:
                 log("error", str(exc))
             return {"ok": False, "error": str(exc)}
         binpath = f'"{winws_dir / "winws.exe"}" {args}'
+        label = _label(effective)
+        res = service.install_strategy(binpath, label, log=log)
     else:
         if log:
-            log("info", f"пересоздание службы: {preset.strategy}")
-        try:
-            binpath = batparser.winws_command(root, preset.strategy, tcp, udp)
-        except batparser.BatParseError as exc:
-            if log:
-                log("error", str(exc))
-            return {"ok": False, "error": str(exc)}
-
-    label = _label(preset.strategy)
-    res = service.install_strategy(binpath, label, log=log)
+            log("info", f"пересоздание службы: {effective}")
+        res = strategies.install(root, effective, preset.game_filter, log=log)
     if not res.get("ok"):
         return _finish(preset, res, log)
 
@@ -505,15 +518,16 @@ def apply(preset: Preset, root: Path, log=None) -> dict:
         return {"ok": False, "error": msg, "preset": preset.key}
     if log:
         log("info", f"служба работает: pid {st.pid}")
-    return _finish(preset, res, log)
+    return _finish(preset, res, log, effective)
 
 
 def _label(strategy_file: str) -> str:
+    """Короткая метка стратегии для журнала (ALT11, а не "general (ALT11)")."""
     from .paths import strategy_stem
     return strategy_stem(strategy_file)
 
 
-def _finish(preset: Preset, res: dict, log=None) -> dict:
+def _finish(preset: Preset, res: dict, log=None, strategy: str = "") -> dict:
     if not res.get("ok"):
         err = str(res.get("error") or "операция не выполнена")
         if log:
@@ -523,14 +537,18 @@ def _finish(preset: Preset, res: dict, log=None) -> dict:
     # одинаково (SAFE_EXCLUDE сделал их сигнатуры идентичными), и
     # инференс по состоянию не может сказать, какой из них применили -
     # подсветка всегда показывала первый по порядку.
-    _remember_active(preset.key)
+    remember_active(preset.key)
+    # Заодно запоминаем поставленную стратегию: без этого смена пресета
+    # каждый раз возвращала бы ALT11 из пресета вместо выбранной вручную.
+    if strategy:
+        strategies.remember(strategy)
     if log:
         log("info", f"пресет «{preset.title}» применён")
     return {"ok": True, "preset": preset.key,
-            "state": res.get("state") or {}}
+            "strategy": strategy, "state": res.get("state") or {}}
 
 
-def _remember_active(key: str) -> None:
+def remember_active(key: str) -> None:
     """Сохранить ключ активного пресета в настройки.
 
     Успешное применение снимает дрейф: ``last_known_preset`` больше не
@@ -541,6 +559,22 @@ def _remember_active(key: str) -> None:
     settings["active_preset"] = key
     settings.pop("last_known_preset", None)
     paths.write_settings(settings)
+
+
+def suggested_preset() -> Preset:
+    """Пресет, который предложить, когда службы нет: маркер или базовый.
+
+    Маркер ``off`` означает «обход выключен намеренно» - предлагать его для
+    создания службы нельзя, возвращаем базовый пресет без игровых фильтров.
+    """
+    all_presets = load_presets()
+    key = active_preset_key()
+    if key:
+        marked = next((p for p in all_presets if p.key == key and not p.off),
+                      None)
+        if marked is not None:
+            return marked
+    return next((p for p in all_presets if not p.off), DEFAULT_PRESETS[0])
 
 
 def active_preset_key() -> str | None:
@@ -564,13 +598,28 @@ def last_known_preset_key() -> str | None:
 
 @dataclass(frozen=True)
 class _Snapshot:
-    """Что реально лежит в установке - всё, по чему сравниваются пресеты."""
+    """Что реально лежит в установке: режимы пресета + стоящая стратегия.
+
+    Стратегию читаем для отображения и журнала: сравнение пресетов идёт по
+    режимам (см. :func:`_matches`).
+    """
 
     strategy_file: str
     game_filter: str
     ipset: str
     excludes: frozenset[str]
+    excludes_ip: frozenset[str]
     layout: str = ""
+
+
+def _read_list(path: Path) -> frozenset[str]:
+    """Строки пользовательского списка: комментарии и пустые не считаем."""
+    if not path.is_file():
+        return frozenset()
+    lines = {line.strip().lower()
+             for line in path.read_text(encoding="utf-8",
+                                        errors="replace").splitlines()}
+    return frozenset(line for line in lines if line and not line.startswith("#"))
 
 
 def _snapshot(root: Path, state: service.ServiceState) -> _Snapshot:
@@ -611,29 +660,35 @@ def _snapshot(root: Path, state: service.ServiceState) -> _Snapshot:
         else:
             ipset = "loaded"
 
-    excludes: set[str] = set()
-    exclude_file = root_path / "lists" / "list-exclude-user.txt"
-    if exclude_file.is_file():
-        for line in exclude_file.read_text(encoding="utf-8",
-                                           errors="replace").splitlines():
-            line = line.strip()
-            if line and not line.startswith("#"):
-                excludes.add(line.lower())
-
     return _Snapshot(strategy_file=strategy_file, game_filter=game_filter,
-                     ipset=ipset, excludes=frozenset(excludes),
+                     ipset=ipset,
+                     excludes=_read_list(root_path / "lists" /
+                                         "list-exclude-user.txt"),
+                     excludes_ip=_read_list(root_path / "lists" /
+                                            "ipset-exclude-user.txt"),
                      layout=layout)
 
 
-def _matches(preset: Preset, snap: _Snapshot) -> bool:
-    """Сигнара пресета (то, что он обещает) содержится в снимке."""
+def _matches(preset: Preset, snap: _Snapshot, *,
+             ignore_strategy: bool = False) -> bool:
+    """Сигнара пресета (то, что он обещает) содержится в снимке.
+
+    Стратегия участвует: инференс не должен выдать пресет, чья стратегия
+    не ставилась (иначе «взять ALT7» выглядел бы как чужой пресет).
+    Маркер активного пресета проверяется с ``ignore_strategy=True``:
+    маркер означает «пресет применялся», а выбор стратегии - отдельная
+    ось (:mod:`core.strategies`) и не должен гасить подсветку после
+    ручной смены ALT11 -> ALT7.
+    """
     if preset.off:
         return False   # off проверяется отдельно - по факту службы
     if snap.layout == "winws":
         # winws-layout: флагов Game Filter/IPSet и user-списков нет -
-        # сравниваем только стратегию (файл preset*.cmd)
+        # сравниваем только стратегию (файл preset*.cmd); ignore_strategy
+        # здесь не действует: без стратегии маркер совпал бы с любым
+        # состоянием, а пресеты winws различаются только ей
         return preset.strategy == snap.strategy_file
-    if preset.strategy != snap.strategy_file:
+    if not ignore_strategy and preset.strategy != snap.strategy_file:
         return False
     wanted_gf = preset.game_filter if preset.game_filter in (
         "all", "tcp", "udp") else ""
@@ -641,7 +696,12 @@ def _matches(preset: Preset, snap: _Snapshot) -> bool:
         return False
     if preset.ipset and preset.ipset != snap.ipset:
         return False
-    return all(d.lower() in snap.excludes for d in preset.exclude_domains)
+    if not all(d.lower() in snap.excludes for d in preset.exclude_domains):
+        return False
+    # IP-исключения: для правил игрового фильтра это единственная защита,
+    # поэтому пресет считается применённым только когда CIDR действительно
+    # лежит в ipset-exclude-user.txt.
+    return all(cid.lower() in snap.excludes_ip for cid in preset.exclude_ips)
 
 
 def current_preset(root: Path | None, state: service.ServiceState,
@@ -668,14 +728,18 @@ def current_preset(root: Path | None, state: service.ServiceState,
     all_presets = presets or load_presets(root)
     snap = _snapshot(root, state)
 
-    # 1. маркер: применённый Diaspas'ом пресет, чьи ожидания совпали
+    # 1. маркер: применённый Diaspas'ом пресет, чьи ожидания совпали.
+    # Стратегию при этом не спрашиваем: выбор стратегии (ALT11 -> ALT7)
+    # не меняет режимы пресета и не должен гасить подсветку.
     if active_key and active_key != "off":
         marked = next((p for p in all_presets if p.key == active_key), None)
-        if marked is not None and _matches(marked, snap):
+        if marked is not None and _matches(marked, snap,
+                                           ignore_strategy=True):
             return marked
 
     # 2. инференс: состояние может соответствовать нескольким пресетам
-    # (списки накапливаются), поэтому выбираем точность покрытия
+    # (списки накапливаются), поэтому выбираем точность покрытия - и домены,
+    # и IP: пресет с IP-исключением конкретнее, чем «Максимум для игр».
     best: Preset | None = None
     best_score = -1
     for preset in all_presets:
@@ -683,6 +747,8 @@ def current_preset(root: Path | None, state: service.ServiceState,
             continue
         score = sum(1 for d in preset.exclude_domains
                     if d.lower() in snap.excludes)
+        score += sum(1 for cid in preset.exclude_ips
+                     if cid.lower() in snap.excludes_ip)
         if score > best_score:
             best, best_score = preset, score
     return best
@@ -826,6 +892,7 @@ def export_bundle(preset: Preset) -> dict:
             "strategy": preset.strategy,
             "game_filter": preset.game_filter, "ipset": preset.ipset,
             "exclude_domains": list(preset.exclude_domains),
+            "exclude_ips": list(preset.exclude_ips),
             "general_domains": list(preset.general_domains),
             "description": preset.description, "off": preset.off}
 
@@ -848,10 +915,7 @@ def import_bundle(data: dict, root: Path | str, *,
 
     base = slug_key(str(key or data.get("key") or "").strip() or title)
     taken = {p.key for p in load_presets(root)}
-    new_key, suffix = base, 2
-    while new_key in taken:
-        new_key = f"{base}_{suffix}"
-        suffix += 1
+    new_key = _unique_key(base, taken)
 
     strategy = str(data.get("strategy") or "")
     files = available_strategies(root)
@@ -869,6 +933,9 @@ def import_bundle(data: dict, root: Path | str, *,
             "ipset": str(data.get("ipset") or ""),
             "exclude_domains": [str(d) for d in
                                 (data.get("exclude_domains") or ())],
+            # старые бандлы поля не содержат - читаются как пустой список
+            "exclude_ips": [str(d) for d in
+                            (data.get("exclude_ips") or ())],
             "general_domains": [str(d) for d in
                                 (data.get("general_domains") or ())],
             "description": str(data.get("description") or "")}
@@ -884,4 +951,159 @@ def slug_key(value: str) -> str:
     """Ключ пресета: буквы/цифры/_/- ; всё остальное сворачивается в «_»."""
     cleaned = re.sub(r"[^A-Za-z0-9_-]+", "_", value.strip()).strip("_")
     return cleaned or "custom"
+
+
+# -- CRUD пользовательских пресетов (Этап C) ---------------------------------
+
+BUILTIN_KEYS: frozenset[str] = frozenset(p.key for p in DEFAULT_PRESETS)
+
+_DOMAIN_FIELDS = (("exclude_domains", "исключения"),
+                  ("general_domains", "дописи доменов"))
+_IP_FIELDS = (("exclude_ips", "IP-исключения"),)
+
+
+def is_builtin(key: str) -> bool:
+    """Встроенные пресеты не изменяются и не удаляются."""
+    return str(key) in BUILTIN_KEYS
+
+
+def _unique_key(base: str, taken: set[str]) -> str:
+    key, suffix = base, 2
+    while key in taken:
+        key = f"{base}_{suffix}"
+        suffix += 1
+    return key
+
+
+def validate_preset(data: dict, root: Path | str | None = None) -> str | None:
+    """Сообщение об ошибке или None: проверка ДО записи в настройки.
+
+    Валидация одна для окна и импорта: битые домены/CIDR и стратегия,
+    которой нет в установке, не должны дойти до применения пресета.
+    """
+    if not isinstance(data, dict):
+        return "ожидался словарь пресета"
+    title = str(data.get("title") or "").strip()
+    if not title:
+        return "нужно название пресета"
+    if len(title) > 80:
+        return "название длиннее 80 символов"
+    strategy = str(data.get("strategy") or "")
+    if strategy:
+        if root is None:
+            return "папка zapret не найдена - стратегию проверить не в чем"
+        if strategy not in available_strategies(root):
+            return f"в установке нет стратегии {strategy!r}"
+    if str(data.get("game_filter") or "") not in ("", "all", "tcp", "udp"):
+        return "Game Filter: all, tcp, udp или пусто"
+    if str(data.get("ipset") or "") not in ("", "any", "none", "loaded"):
+        return "IPSet: any, none, loaded или пусто"
+    for field, label in _DOMAIN_FIELDS:
+        for raw in (data.get(field) or ()):
+            value = str(raw).strip().lower()
+            if not value:
+                return f"{label}: пустая запись"
+            if (any(ch.isspace() for ch in value) or "://" in value
+                    or "/" in value or value.startswith(".")):
+                return f"{label}: {value!r} выглядит не как домен"
+    for field, label in _IP_FIELDS:
+        for raw in (data.get(field) or ()):
+            value = str(raw).strip()
+            if not value:
+                return f"{label}: пустая запись"
+            try:
+                ipaddress.ip_network(value, strict=False)
+            except ValueError:
+                return f"{label}: {value!r} не похоже на IP/CIDR"
+    return None
+
+
+def _custom_items(settings: dict) -> list[dict]:
+    items = settings.get("presets") or []
+    return [p for p in items if isinstance(p, dict)]
+
+
+def _preset_item(data: dict, key: str) -> dict:
+    def listing(field: str) -> list[str]:
+        return [str(v).strip() for v in (data.get(field) or ())
+                if str(v).strip()]
+
+    return {"key": key,
+            "title": str(data.get("title") or "").strip(),
+            "strategy": str(data.get("strategy") or ""),
+            "game_filter": str(data.get("game_filter") or ""),
+            "ipset": str(data.get("ipset") or ""),
+            "exclude_domains": listing("exclude_domains"),
+            "exclude_ips": listing("exclude_ips"),
+            "general_domains": listing("general_domains"),
+            "description": str(data.get("description") or "").strip()}
+
+
+def save_preset(data: dict, root: Path | str | None = None,
+                *, base_key: str | None = None) -> str:
+    """Создать или обновить пользовательский пресет; возвращает ключ.
+
+    Встроенный ключ не переписывается: сохранение builtin-пресета создаёт
+    новый пользовательский (slug от названия, при «непригодном» названии -
+    от ключа, при совпадении - с суффиксом). Обновление пользовательского
+    меняет поля, но не ключ.
+    """
+    error = validate_preset(data, root)
+    if error:
+        raise ValueError(error)
+    from . import paths
+    title = str(data.get("title") or "").strip()
+    key = str(data.get("key") or "").strip()
+    settings = paths.read_settings()
+    if key and not is_builtin(key):
+        key = slug_key(key)           # обновление: ключ остаётся, дубль не ищем
+    else:
+        base = slug_key(base_key or "") if base_key else slug_key(title)
+        if base == "custom" and key:
+            base = slug_key(key)      # кириллическое название -> ключ builtin
+        key = _unique_key(base or "custom",
+                          {p.key for p in load_presets(root)})
+    item = _preset_item(data, key)
+    custom = [p for p in _custom_items(settings)
+              if str(p.get("key")) != key]
+    custom.append(item)
+    settings["presets"] = custom
+    paths.write_settings(settings)
+    return key
+
+
+def delete_preset(key: str) -> str:
+    """Удалить пользовательский пресет; возвращает удалённый ключ."""
+    key = str(key or "").strip()
+    if not key:
+        raise ValueError("пресет не указан")
+    if is_builtin(key):
+        raise ValueError("встроенный пресет не удаляется - сделайте копию")
+    if key == active_preset_key():
+        raise ValueError("активный пресет нельзя удалить - "
+                         "сначала примените другой")
+    from . import paths
+    settings = paths.read_settings()
+    custom = _custom_items(settings)
+    kept = [p for p in custom if str(p.get("key")) != key]
+    if len(kept) == len(custom):
+        raise ValueError(f"пользовательского пресета {key!r} нет")
+    settings["presets"] = kept
+    paths.write_settings(settings)
+    return key
+
+
+def duplicate_preset(key: str, root: Path | str | None = None) -> str:
+    """Копия пресета (builtin или пользовательского) как новый пользовательский."""
+    src = next((p for p in load_presets(root)
+                if p.key == str(key or "").strip()), None)
+    if src is None:
+        raise ValueError(f"пресет {key!r} не найден")
+    data = {"title": f"{src.title} (копия)",
+            "strategy": src.strategy, "game_filter": src.game_filter,
+            "ipset": src.ipset, "exclude_domains": list(src.exclude_domains),
+            "exclude_ips": list(src.exclude_ips),
+            "general_domains": list(src.general_domains),
+            "description": src.description}
+    return save_preset(data, root, base_key=f"{src.key}_copy")
 

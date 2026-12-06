@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import sys
 import threading
 import time
 import traceback
@@ -25,12 +26,16 @@ from pathlib import Path
 
 import webview
 
+import version
 from dataclasses import replace
 
-from core import abtest, autoselect, history, installs, log as dlog, oplock, paths
+from core import abtest, autoselect, autoswitch, history, installs, log as dlog, oplock, paths
 from core import presets as presets_mod
-from core import probes, release, service, strategies as strategies_mod, tgproxy
-from i18n import tr
+from core import probes, release, service, strategies as strategies_mod, tgproxy, tray, win32
+from core import youtube_ws
+from core import diagnose as diagnose_mod
+from core import watchdog as watchdog_mod
+from i18n import lang as i18n_lang, set_lang as i18n_set_lang, tr
 from ui.bundle import INDEX_HTML
 
 # Период фонового опроса службы: достаточно часто, чтобы смена стратегии
@@ -90,15 +95,26 @@ class App:
             self.log("info", f"настройки обновлены: {change}")
         self.last_probes: dict | None = None
         self._select_running = False
+        self._auto_running = False
         # итог последнего перебора: база для «повторить проваленные»
         self._select_last: dict | None = None
         # один warning о пропавшей службе на сессию - без спама в журнал
         self._warned_missing_service = False
+        # окно и трей: window - pywebview Window, tray - core.tray.Tray после
+        # успешной регистрации; window_hidden - свой флаг, у pywebview нет
+        # свойства visible у скрытого окна
+        self.window = None
+        self.tray: tray.Tray | None = None
+        self.window_hidden = False
+        self._tray_busy: set[str] = set()
         # таймер background-обновления состояния (5 сек)
         self._state_timer: threading.Timer | None = None
         self._running = True  # флаг для остановки цикла
         # один warning о дрейфе пресета на сессию
         self._warned_drift = False
+        # watchdog падающей службы + последнее ServiceState для него
+        self._watchdog = watchdog_mod.Watchdog()
+        self._last_st = None
 
     # -- background обновление состояния -------------------------------
 
@@ -114,6 +130,7 @@ class App:
         while self._running:
             try:
                 data = self._collect_state()
+                self._watchdog_tick()
                 if data != last:
                     last = data
                     self.emitter.emit("state", data)
@@ -128,6 +145,41 @@ class App:
         self._state_timer.daemon = True
         self._state_timer.start()
 
+    def _watchdog_tick(self) -> None:
+        """Падение службы: автоперезапуск с лимитом вместо молчаливого «стояла».
+
+        Перебор и операции сами управляют службой - во время них не
+        вмешиваемся (oplock/current + _select_running).
+        """
+        st = self._last_st
+        if st is None or self._select_running or oplock.current():
+            return
+        action = self._watchdog.observe(st)
+        if not action:
+            return
+        if action["action"] == "restart":
+            n, total = action["attempt"], watchdog_mod.MAX_RESTARTS
+            self.log("warning",
+                     f"watchdog: служба упала ({action['reason']}) - "
+                     f"автоперезапуск {n}/{total}")
+            self.emitter.emit("toast", {
+                "text": f"Служба упала - перезапускаю ({n}/{total}). "
+                        f"Если повторится: WinDivert/антивирус.",
+                "kind": ""})
+            res = service.start(log=self.log)
+            if not (res or {}).get("ok"):
+                self.log("warning", "watchdog: автоперезапуск не удался: "
+                                    f"{(res or {}).get('error') or 'нет ответа'}")
+        else:
+            self.log("warning",
+                     f"watchdog: служба не поднимается ({action['reason']}), "
+                     f"автоперезапуски исчерпаны - проверьте WinDivert64.sys "
+                     f"и антивирус")
+            self.emitter.emit("toast", {
+                "text": "Служба не запускается сама - проверьте WinDivert "
+                        "и антивирус (подробности в журнале).",
+                "kind": "err"})
+
     # -- журнал --------------------------------------------------------
 
     def log(self, level: str, text: str) -> None:
@@ -140,10 +192,33 @@ class App:
         """Вызывается JS при инициализации: доказательство живости моста.
 
         Если в журнале нет этой строки - окно нарисовалось, но api не
-        отвечает (типичная поломка после рефакторинга моста).
+        отвечает (типичная поломка после рефакторинга моста). Здесь же окно
+        получает значок: к этому моменту форма создана и её handle жив, а
+        PostMessage не блокирует этот поток.
         """
         self.log("info", "фронтенд подключился: мост JS<->Python работает")
-        return {"ok": True, "app": "Diaspas", "ui": "webview"}
+        if self.window is not None:
+            _post_window_icon(self.window, self.log)
+        return {"ok": True, "app": "Diaspas", "ui": "webview",
+                "label": version.label(), "lang": i18n_lang()}
+
+    def set_lang(self, code: str) -> dict:
+        """Язык интерфейса (ru/en): сохранить в настройки, окно перечитает."""
+        if not i18n_set_lang(str(code or "")):
+            return {"ok": False, "error": f"неизвестный язык {code!r}"}
+        self.log("info", f"язык интерфейса: {i18n_lang()}")
+        return {"ok": True, "lang": i18n_lang()}
+
+    def version(self) -> dict:
+        """Версия сборки для статус-бара.
+
+        ``label`` - тег сборки (v0.1.2 / b0.1.2) или ``unreleased``, если exe
+        собран не из тега: по этой подписи в журнале видно, какая сборка
+        вела пробы и перебор стратегий.
+        """
+        return {"version": version.__version__, "label": version.label(),
+                "beta": version.is_beta(),
+                "built_from_tag": bool(version.BUILD_LABEL)}
 
     # -- права администратора (warm-up задачи) ---------------------------
 
@@ -193,9 +268,11 @@ class App:
         или автозапуск после перезагрузки ПК).
         """
         st = service.state()
+        self._last_st = st          # состояние для watchdog в фоновом цикле
         current = None
         # пресеты под активную папку: стратегия дефолта зависит от layout
         presets = presets_mod.load_presets(self.zapret_root)
+        infos: list[strategies_mod.StrategyInfo] = []
         if self.zapret_root is not None:
             try:
                 current = presets_mod.current_preset(
@@ -204,6 +281,12 @@ class App:
             except Exception:  # noqa: BLE001 - распознавание не валит статус
                 self.log("exception", "распознавание пресета")
                 current = None
+            try:
+                infos = strategies_mod.list_strategies(
+                    self.zapret_root, st.strategy)
+            except Exception:  # noqa: BLE001 - список стратегий не валит статус
+                self.log("exception", "список стратегий")
+                infos = []
         settings = paths.read_settings()
 
         # Папка релиза и служба - разные сущности: «скачал релиз» ≠
@@ -219,6 +302,7 @@ class App:
                      "пресет не применён или служба удалена вне интерфейса "
                      "(service.bat / ручная чистка)")
 
+        strategy_file = strategies_mod.current_file(self.zapret_root, st)
         active_key = presets_mod.active_preset_key()
         # что предложить, если службы нет: последний применявшийся пресет
         # (маркер), без маркера - последний известный при дрейфе, иначе
@@ -249,9 +333,18 @@ class App:
             "running": st.running,
             "start_type": st.start_type,
             "strategy": st.strategy,
+            # имя файла и короткая метка - для select'а и подсветки:
+            # метка реестра («general (ALT11)») для GUI слишком длинная
+            "strategy_file": strategy_file,
             # короткая метка фактической стратегии (ALT11, а не
             # "general (ALT11)"): окно показывает то, что реально стоит
             "strategy_label": self._strategy_label(st),
+            "strategy_mode": strategies_mod.mode(),
+            "strategies": [{"file": info.file, "label": info.label,
+                            "active": info.active} for info in infos],
+            "auto_last_at": autoswitch.last_run(),
+            "auto_last_strategy": autoswitch.last_strategy(),
+            "auto_cooldown_left": autoswitch.cooldown_left(),
             "pid": st.pid,
             "dir_ok": dir_ok,
             "dir_source": self.zapret_source,
@@ -267,6 +360,11 @@ class App:
                                   and self.zapret_root is not None),
             "zapret_dir": str(self.zapret_root) if self.zapret_root else None,
             "release_note": settings.get("zapret_release") or "",
+            # трей: включён ли, поднят ли, скрыто ли окно - UI показывает
+            # чекбокс и кнопку «Скрыть» по этим значениям, а не по догадке
+            "tray": tray.enabled(),
+            "tray_running": bool(self.tray and self.tray.hwnd),
+            "window_hidden": self.window_hidden,
             # TgWsProxy: дешёвый срез (без проб порта) - карточка
             # «Telegram» перерисовывается тем же событием state
             "tg": tgproxy.state(quick=True),
@@ -295,21 +393,34 @@ class App:
         return paths.strategy_label(name or st.strategy)
 
     def presets(self) -> list[dict]:
-        """Пресеты с их стратегией: пользователь обязан видеть, что
-        применится, и иметь возможность поменять её у конкретного пресета.
+        """Пресеты для GUI: strategy - та, что реально будет поставлена.
+
+        ``strategy`` берётся из выбора пользователя (core.strategies),
+        ``default_strategy`` - значение из самого пресета. Фронт показывает
+        effective, чтобы подтверждение «Пресет X» не обещало ALT11, когда
+        выбрано что-то другое.
         """
-        return [
-            {"key": p.key, "title": p.title, "description": p.description,
-             "strategy": p.strategy,
-             "strategy_label": paths.strategy_label(p.strategy)
-                               if p.strategy else "",
-             "overridden": bool(presets_mod.strategy_override(
-                 p.key, self.zapret_root)),
-             "game_filter": p.game_filter,
-             "ipset": p.ipset, "exclude_domains": list(p.exclude_domains),
-             "off": p.off}
-            for p in presets_mod.load_presets(self.zapret_root)
-        ]
+        root = self.zapret_root
+        builtin = {d.key for d in presets_mod.DEFAULT_PRESETS}
+
+        def row(p):
+            eff = "" if p.off else strategies_mod.resolve(p.strategy, root)
+            return {"key": p.key, "title": p.title,
+                    "description": p.description,
+                    "strategy": eff,
+                    "default_strategy": p.strategy,
+                    "strategy_label": paths.strategy_label(eff),
+                    "overridden": bool(presets_mod.strategy_override(
+                        p.key, root)),
+                    "game_filter": p.game_filter,
+                    "ipset": p.ipset,
+                    "exclude_domains": list(p.exclude_domains),
+                    "exclude_ips": list(p.exclude_ips),
+                    "general_domains": list(p.general_domains),
+                    "custom": p.key not in builtin,
+                    "off": p.off}
+
+        return [row(p) for p in presets_mod.load_presets(self.zapret_root)]
 
     def strategies(self) -> dict:
         """Стратегии активной установки (для селектора).
@@ -343,10 +454,24 @@ class App:
         current = presets_mod.current_strategy_file(root, st)
         preset_strategy = next(
             (p.strategy for p in presets if p.key == target), "")
+        # zapret 2.0.0+: режим YouTube WS (профиль GooglevideoWS). В 1.x
+        # переменных и файла режима нет - отдаём null, окно прячет селектор.
+        ws = ({"mode": youtube_ws.mode(root), "modes": list(youtube_ws.MODES)}
+              if youtube_ws.supported(root) else None)
+        # кэш подбора: «подобран давно» показываем подсказкой, а не свежим
+        # результатом (та же логика, что в strategy_detail)
+        best = autoselect.load_best(str(root)) or ""
+        age = autoselect.best_age(str(root))
+        info = installs.detect_layout(root)
+        items = presets_mod.available_strategies(root)
         return {
             "ok": True,
-            "layout": installs.detect_layout(root)["layout"] or "",
-            "items": presets_mod.available_strategies(root),
+            "layout": info["layout"] or "",
+            "items": items,
+            # bat из другого релиза (winws.exe против winws2.exe в папке):
+            # окно подписывает пункт в селекторе, а не падает при применении
+            "mismatched": [n for n in items
+                           if not strategies_mod.applies(root, n, info=info)],
             "active_preset": marker,
             "target_preset": target,
             # текущая стратегия активного пресета - что селектор подсветит
@@ -354,6 +479,10 @@ class App:
             # факт: подсвечиваем его, иначе кнопка «Применить» висит на
             # уже выбранном пункте и «текущее» выглядит врём
             "current_strategy": current or preset_strategy,
+            "youtube_ws": ws,
+            "best": best,
+            "best_age": int(age) if age is not None else None,
+            "best_stale": bool(best and (age or 0) > 3 * 3600),
         }
 
     def set_preset_strategy(self, key: str, strategy: str) -> dict:
@@ -475,6 +604,50 @@ class App:
         self.log("info", f"импортирован пресет {key!r}")
         self.emitter.emit("state", self.state())
         return {"ok": True, "key": key}
+
+    def preset_save(self, data) -> dict:
+        """Создать/обновить пользовательский пресет (валидация до записи).
+
+        Сохранение встроенного пресета создаёт новый пользовательский -
+        builtin-пресеты не изменяются (правило Этапа C).
+        """
+        root = self.zapret_root
+        if root is None:
+            return {"ok": False, "error": tr("err.no_dir")}
+        if not isinstance(data, dict):
+            return {"ok": False, "error": "нужен объект пресета"}
+        try:
+            key = presets_mod.save_preset(data, root)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        copied = presets_mod.is_builtin(str(data.get("key") or ""))
+        self.log("info", f"пресет {key!r}: сохранён"
+                         + (" (копия встроенного)" if copied else ""))
+        return {"ok": True, "key": key, "copied": copied}
+
+    def preset_delete(self, key: str) -> dict:
+        """Удалить пользовательский пресет; builtin и активный - нельзя."""
+        if self.zapret_root is None:
+            return {"ok": False, "error": tr("err.no_dir")}
+        try:
+            removed = presets_mod.delete_preset(key)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        self.log("info", f"пресет {removed!r}: удалён")
+        self.emitter.emit("state", self.state())
+        return {"ok": True, "key": removed}
+
+    def preset_duplicate(self, key: str) -> dict:
+        """Копия пресета как новый пользовательский."""
+        root = self.zapret_root
+        if root is None:
+            return {"ok": False, "error": tr("err.no_dir")}
+        try:
+            new_key = presets_mod.duplicate_preset(key, root)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        self.log("info", f"пресет {key!r}: создана копия {new_key!r}")
+        return {"ok": True, "key": new_key}
 
     # -- версии zapret ----------------------------------------------------
 
@@ -800,9 +973,16 @@ class App:
         self.last_probes = report
         line = probes.probe_line(report)
         self.log("info", f"пробы: {line}")
-        # замер в историю: «было/стало» нужно и после закрытия окна, и
-        # когда пользователь менял стратегию в прошлый сеанс
-        st = service.state()
+        self._record_probes(report)
+        self.emitter.emit("probes", report)
+        return report
+
+    def _record_probes(self, report: dict, st=None) -> None:
+        """Замер в историю: «было/стало» нужно и после закрытия окна, и
+        когда пользователь менял стратегию в прошлый сеанс. Помимо групп
+        пишем поцельные ok - по ним diagnose считает «было/стало» по цели.
+        """
+        st = st if st is not None else service.state()
         history.append({
             "state": report.get("state"), "count": report.get("count"),
             "total": report.get("total"),
@@ -813,9 +993,12 @@ class App:
                               "count": rep.get("count"),
                               "total": rep.get("total")}
                        for name, rep in (report.get("groups") or {}).items()},
+            "targets": {gname: {tname: bool(t.get("ok"))
+                                for tname, t in
+                                (rep.get("targets") or {}).items()
+                                if isinstance(t, dict)}
+                        for gname, rep in (report.get("groups") or {}).items()},
         })
-        self.emitter.emit("probes", report)
-        return report
 
     def probe_history(self, n: int = 12) -> dict:
         """Последние замеры: история проб с привязкой к пресету и стратегии."""
@@ -825,6 +1008,66 @@ class App:
             limit = 12
         return {"ok": True, "items": history.tail(limit),
                 "total": len(history.tail(history.LIMIT))}
+
+    def diagnose(self) -> dict:
+        """Диагноз одной кнопкой: пробы + служба + журнал -> один вердикт.
+
+        Дорогая часть - пробы всех групп (секунды, как у «Проверить всё»);
+        A/B остаётся отдельной кнопкой (качает службу), но вердикт
+        рекомендует его, когда цель падает при живом обходе.
+        """
+        if self.zapret_root is None:
+            return {"ok": False, "error": tr("err.no_dir")}
+        self.log("info", "диагностика: старт")
+        report = probes.probe_all(timeout=6.0)
+        self.last_probes = report
+        self.log("info", f"диагностика: {probes.probe_line(report)}")
+        st = service.state()
+        self._record_probes(report, st)
+        self.emitter.emit("probes", report)
+        v = diagnose_mod.verdict(
+            report, st, journal=dlog.tail(60),
+            excluded=self._excluded_hits(report, st),
+            changes=[f"{c['group']}/{c['name']} "
+                     f"{'ok' if c['was'] else 'упало'}->"
+                     f"{'ok' if c['now'] else 'упало'}"
+                     for c in history.target_changes()])
+        level = "info" if v["kind"] == "ok" else "warning"
+        self.log(level, f"диагностика: {v['title']} - {v['recommendation']}")
+        self.emitter.emit("diagnose", v)
+        return {"ok": True, **v}
+
+    def _excluded_hits(self, report: dict, st) -> list[str]:
+        """Неответившие цели, чьи домены лежат в исключениях пресета."""
+        try:
+            cur = presets_mod.current_preset(
+                self.zapret_root, st,
+                presets=presets_mod.load_presets(self.zapret_root),
+                active_key=presets_mod.active_preset_key())
+        except Exception:  # noqa: BLE001 - распознавание не должно валить диагностику
+            cur = None
+        domains = tuple(str(d).lower()
+                        for d in (getattr(cur, "exclude_domains", ()) or ()))
+        if not domains:
+            return []
+        from urllib.parse import urlparse
+        urls: dict[tuple[str, str], str] = {}
+        for gname, defs in probes.all_groups().items():
+            for tname, url in defs:
+                urls[(str(gname), str(tname))] = url
+        hits: list[str] = []
+        for gname, grep in (report.get("groups") or {}).items():
+            if not isinstance(grep, dict):
+                continue
+            for tname, t in (grep.get("targets") or {}).items():
+                if not isinstance(t, dict) or t.get("ok"):
+                    continue
+                url = urls.get((str(gname), str(tname)), "")
+                host = (urlparse(url).hostname or "").lower()
+                if host and any(host == d or host.endswith("." + d)
+                                for d in domains):
+                    hits.append(f"{gname}/{tname}")
+        return hits
 
     def probe_groups_add(self, name: str, url: str) -> dict:
         """Добавить цель в пользовательскую группу пробы."""
@@ -902,7 +1145,7 @@ class App:
 
         self._select_running = True
         try:
-            self.log("info", "автоподбор: старт")
+            self.log("info", "перебор стратегий: старт")
 
             def on_progress(data: dict) -> None:
                 self.emitter.emit("select_progress", data)
@@ -920,7 +1163,7 @@ class App:
                                "total": res.get("total"),
                                "best": res.get("best"),
                                "results": res.get("results")})
-            self.log("info", f"автоподбор: лучшая {res.get('best')!r}")
+            self.log("info", f"перебор: лучшая {res.get('best')!r}")
             self.emitter.emit("state", self.state())
             return res
         finally:
@@ -928,8 +1171,97 @@ class App:
 
     def select_cancel(self) -> dict:
         autoselect.cancel()
-        self.log("info", "автоподбор: запрошена отмена")
+        self.log("info", "перебор: запрошена отмена")
         return {"ok": True}
+
+    # -- смена стратегии ---------------------------------------------------
+
+    def apply_strategy(self, file: str) -> dict:
+        """Поставить выбранную стратегию; режимы установки сохраняются."""
+        if self.zapret_root is None:
+            return {"ok": False, "error": tr("err.no_dir")}
+        res = strategies_mod.apply(self.zapret_root, str(file or ""),
+                                   log=self.log)
+        self.emitter.emit("state", self.state())
+        return res
+
+    def set_strategy_mode(self, mode: str) -> dict:
+        """Включить/выключить автоподбор стратегий (manual | auto)."""
+        value = str(mode or "").strip().lower()
+        if value not in (strategies_mod.MANUAL, strategies_mod.AUTO):
+            return {"ok": False, "error": f"неизвестный режим {value!r}"}
+        if not strategies_mod.set_mode(value):
+            return {"ok": False, "error": "режим не сохранён"}
+        self.log("info", "режим смены стратегии: "
+                         + ("авто" if value == strategies_mod.AUTO else "ручной"))
+        self.emitter.emit("state", self.state())
+        return {"ok": True, "mode": value}
+
+    def set_youtube_ws(self, mode: str) -> dict:
+        """Режим YouTube WS (zapret 2.0.0+): запись режима + пересоздание службы.
+
+        service.bat читает ``utils\\youtube_ws.enabled`` только при сборке
+        аргументов, поэтому без пересоздания службы выбор ничего не меняет -
+        апстрим тоже требует «restart the strategy or reinstall the service».
+        Ошибку пересоздания не глотаем: режим записан, но не применён.
+        """
+        if self.zapret_root is None:
+            return {"ok": False, "error": tr("err.no_dir")}
+        root = self.zapret_root
+        value = str(mode or "").strip().lower()
+        if not youtube_ws.supported(root):
+            return {"ok": False,
+                    "error": "режим YouTube WS есть только в zapret 2.0.0+"}
+        if value not in youtube_ws.MODES:
+            return {"ok": False, "error": f"неизвестный режим {value!r}"}
+        if not youtube_ws.set_mode(root, value):
+            return {"ok": False, "error": "utils\\youtube_ws.enabled не записан"}
+        self.log("info", f"YouTube WS: режим {value}")
+        st = service.state(log=self.log)
+        if st.installed:
+            current = presets_mod.current_strategy_file(root, st)
+            if current:
+                res = strategies_mod.apply(root, current, log=self.log)
+                if not res.get("ok"):
+                    self.emitter.emit("state", self.state())
+                    return {"ok": False, "mode": value,
+                            "error": "режим записан, но служба не пересоздана: "
+                                     + str(res.get("error") or "")}
+        self.emitter.emit("state", self.state())
+        return {"ok": True, "mode": value}
+
+    def auto_run(self, force: bool = False) -> dict:
+        """Автоцикл: пробы → перебор → применение лучшей стратегии.
+
+        Вызывается фронтендом при старте (если включён «авто») и после проб
+        с сбоями. ``force`` - пропустить cooldown, но режим «авто» обязателен.
+        """
+        if self._auto_running:
+            return {"ok": False, "error": "автоподбор уже идёт"}
+        if self.zapret_root is None:
+            return {"ok": False, "error": tr("err.no_dir")}
+        self._auto_running = True
+        try:
+            def on_progress(data: dict) -> None:
+                self.emitter.emit("select_progress",
+                                  {**data, "auto": True})
+
+            res = autoswitch.run(self.zapret_root, force=bool(force),
+                                 log=self.log, on_progress=on_progress,
+                                 wait=900)
+            if res.get("probes"):
+                self.last_probes = res["probes"]
+                self.emitter.emit("probes", res["probes"])
+            if res.get("results"):
+                rows = res["results"]
+                self.emitter.emit("select_progress",
+                                  {"done": len(rows), "total": len(rows),
+                                   "best": res.get("best"), "results": rows,
+                                   "auto": True})
+            self.emitter.emit("state", self.state())
+            return res
+        finally:
+            self._auto_running = False
 
     def install_release(self) -> dict:
         """Установить последний релиз основного источника (Flowseal)."""
@@ -1067,6 +1399,181 @@ class App:
             self.log("error", f"открыть журнал: {exc}")
             return {"ok": False, "error": str(exc)}
 
+    # -- трей ------------------------------------------------------------
+
+    def mode(self) -> str:
+        """Текущий режим смены стратегий (для переключателя в меню трея)."""
+        return strategies_mod.mode()
+
+    def set_mode(self, mode: str) -> dict:
+        return self.set_strategy_mode(mode)
+
+    def notify(self, title: str, text: str) -> None:
+        """Уведомление трея и запись в журнал: журнал остаётся правдой."""
+        self.log("info", f"уведомление: {title} · {text}")
+        if self.tray:
+            try:
+                self.tray.notify(title, text)
+            except Exception:  # noqa: BLE001 - уведомление не валит операцию
+                self.log("exception", "уведомление трея")
+
+    def check_and_autofix(self) -> dict:
+        """Пробы, и если режим «авто» и есть сбой - подбор и применение.
+
+        Тот же триггер, что во фронтенде после проб. В Python он нужен для
+        трея: со скрытым окном JS ничего не опрашивает, и автопереключение
+        наступало бы только при открытом окне.
+        """
+        report = self.probes_run()
+        failed = probes.failed_targets(report)
+        if not failed:
+            return {"ok": True, "probes": report}
+        if strategies_mod.mode() != strategies_mod.AUTO:
+            self.notify("Diaspas", f"цели не отвечают: {', '.join(failed)[:60]}")
+            return {"ok": True, "probes": report, "failed": failed}
+        res = self.auto_run()
+        if res.get("ok"):
+            label = (res.get("label")
+                     or paths.strategy_label(res.get("strategy") or ""))
+            if label:
+                self.notify("Diaspas", f"авто: применена {label}")
+        else:
+            self.notify("Diaspas",
+                        f"автоподбор: {res.get('error') or 'не удалось'}")
+        return {"ok": True, "probes": report, "auto": res, "failed": failed}
+
+    def show_window(self, tab: str | None = None) -> dict:
+        """Показать окно (пункт трея «Открыть окно», «Журнал» - с вкладкой)."""
+        if self.window is None:
+            return {"ok": False, "error": "окно не создано"}
+        try:
+            self.window.show()
+        except Exception:  # noqa: BLE001
+            self.log("exception", "show_window")
+            return {"ok": False, "error": traceback.format_exc(limit=3)}
+        self.window_hidden = False
+        self.log("info", tr("tray.shown"))
+        if tab:
+            self.emitter.emit("tab", {"tab": str(tab)})
+        self.emitter.emit("state", self.state())
+        return {"ok": True}
+
+    def hide_window(self) -> dict:
+        """Скрыть окно: обход и автоциклы продолжают работать."""
+        if self.window is None:
+            return {"ok": False, "error": "окно не создано"}
+        try:
+            self.window.hide()
+        except Exception:  # noqa: BLE001
+            self.log("exception", "hide_window")
+            return {"ok": False, "error": traceback.format_exc(limit=3)}
+        self.window_hidden = True
+        self.log("info", tr("tray.hidden"))
+        self.tray_update()
+        return {"ok": True}
+
+    def exit_app(self) -> dict:
+        """Выход из трея. Спрашиваем только когда обход работает: служба
+        zapret живёт отдельно, и закрытие GUI её не выключает."""
+        if service.state().running and not tray.confirm(
+                "Выход", tr("tray.exit_confirm")):
+            self.log("info", "выход из трея отменён")
+            return {"ok": True, "cancelled": True}
+        self.log("info", "выход из трея: закрытие приложения")
+        if self.tray:
+            self.tray.quit()
+        if self.window is not None:
+            try:
+                self.window.destroy()   # пустой список окон -> Application.Exit
+            except Exception:  # noqa: BLE001
+                self.log("exception", "destroy окна")
+        return {"ok": True}
+
+    def tray_update(self) -> None:
+        if self.tray:
+            try:
+                self.tray.update()
+            except Exception:  # noqa: BLE001
+                self.log("exception", "обновление трея")
+
+    def tray_spec(self) -> tray.TraySpec:
+        """Меню трея по текущему состоянию: строится на каждый правый клик."""
+        return tray.tray_model(self.state(), self.presets(),
+                               busy={"auto": self._auto_running,
+                                     "select": self._select_running},
+                               last_probes=self.last_probes)
+
+    def tray_action(self, action: str) -> dict:
+        """Пункт меню трея -> операция.
+
+        Долгие операции (пресет, стратегия, подбор, пробы) уходят в нить:
+        цикл трея не может ждать минуты, а состояние в меню уже показано.
+        Повторный клик той же операции отказывается, а не запускает вторую.
+        """
+        if tray.is_heavy(action):
+            if action in self._tray_busy or (action == tray.AUTO_RUN
+                                             and self._auto_running):
+                return {"ok": False, "error": "операция уже выполняется"}
+            self._tray_busy.add(action)
+
+            def worker() -> None:
+                try:
+                    self.log("info", f"трей: {action}")
+                    res = tray.handle(action, self)
+                    if not res.get("ok"):
+                        self.log("error", f"трей {action}: {res.get('error')}")
+                except Exception:  # noqa: BLE001
+                    self.log("exception", f"трей {action}")
+                finally:
+                    self._tray_busy.discard(action)
+                    self.tray_update()
+
+            threading.Thread(target=worker, daemon=True).start()
+            return {"ok": True, "started": action}
+
+        res = tray.handle(action, self)
+        if not res.get("ok"):
+            self.log("error", f"трей {action}: {res.get('error')}")
+        self.tray_update()
+        return res
+
+    def start_tray(self) -> dict:
+        """Поднять иконку. Мягкий отказ: GUI ведёт себя как без трея."""
+        if self.tray:
+            return {"ok": True, "hwnd": self.tray.hwnd}
+        holder = tray.Tray(self.tray_spec, self.tray_action,
+                           log=lambda text: self.log("warning", text))
+        res = holder.start()
+        if res.get("ok"):
+            self.tray = holder
+            self.log("info",
+                     f"трей: иконка зарегистрирована (hwnd={res.get('hwnd')}, {holder.icon_kind})")
+        else:
+            self.log("warning", tr("tray.unavailable",
+                                   reason=res.get("error") or "неизвестно"))
+        return res
+
+    def stop_tray(self) -> None:
+        if self.tray:
+            self.tray.quit()
+            self.tray.join(2.0)
+            self.tray = None
+
+    def set_tray(self, value: bool) -> dict:
+        """Включить/выключить трей; при выключении иконка снимается."""
+        flag = tray.set_enabled(bool(value))
+        if flag:
+            res = self.start_tray()
+            if not res.get("ok"):
+                return {"ok": False, "tray": False,
+                        "error": res.get("error") or "трей не поднялся"}
+            self.log("info", tr("tray.on"))
+        else:
+            self.stop_tray()
+            self.log("info", tr("tray.off"))
+        self.emitter.emit("state", self.state())
+        return {"ok": True, "tray": flag}
+
     # -- TgWsProxy: локальный MTProto-прокси Telegram ------------------------
 
     def tg_state(self) -> dict:
@@ -1139,6 +1646,27 @@ class App:
                              "и подключитесь из трея вручную"}
         return {"ok": True, "link": link}
 
+    def tg_connect(self) -> dict:
+        """Открыть системный диалог подключения прокси в Telegram."""
+        res = tgproxy.connect_dialog()
+        if res.get("ok"):
+            self.log("info", "TgWsProxy: открыт диалог подключения в Telegram"
+                     + ("" if res.get("running")
+                        else " (прокси не запущен - сначала «Запустить»)"))
+        else:
+            self.log("error", f"TgWsProxy: подключение: {res.get('error')}")
+        return res
+
+    def tg_check_conn(self) -> dict:
+        """Кто подключён к прокси: число клиентов и есть ли Telegram."""
+        res = tgproxy.check_connection()
+        if res.get("ok"):
+            self.log("info", "TgWsProxy: подключение - "
+                     + (f"клиентов {res['clients']}"
+                        + (" (Telegram)" if res.get("telegram") else "")
+                        if res.get("connected") else "клиентов нет"))
+        return res
+
     def tg_open_dir(self) -> dict:
         """Открыть %APPDATA%\\TgWsProxy (конфиг и логи прокси)."""
         try:
@@ -1187,10 +1715,56 @@ class App:
         self._running = False
 
 
+def _post_window_icon(win, log) -> None:
+    """Значок окна и панели задач: WM_SETICON сообщением, не свойством формы.
+
+    pywebview создаёт форму на своём потоке, и в момент создания этот поток
+    исполняет Python-колбэк. Присвоение `native.Icon = ...` из потока api-вызова
+    ждало поток-владелец формы; тот ждал GIL, а GIL держал этот же поток -
+    вставали GUI и нить трея вместе (живой процесс, py-spy: окно не отвечало,
+    меню не поднимался). PostMessage ответа не ждёт: форма обрабатывает
+    WM_SETICON сама, когда качает сообщения. HICON - из кэша трея (та же метка,
+    нейтральный инк == icons.WINDOW_INK), им владеет живой .NET Icon.
+    """
+    if sys.platform != "win32":
+        return
+    native = getattr(win, "native", None)
+    if native is None or not getattr(native, "IsHandleCreated", False):
+        log("warning", "иконка окна: форма ещё не создана")
+        return
+    dotnet = tray._dotnet_hicon("window")   # ICON_TINTS["off"] == icons.WINDOW_INK
+    if not dotnet:
+        log("warning", "иконка окна: .NET значок не вышел")
+        return
+    handle = int(native.Handle.ToInt64())
+    for which in (win32.ICON_SMALL, win32.ICON_BIG):
+        win32.user32.PostMessageW(handle, win32.WM_SETICON, which, dotnet[0])
+    log("info", "иконка окна: метка из ICO (WM_SETICON)")
+
+
 def run() -> int:
-    """Создать окно и отдать управление pywebview."""
+    """Создать окно и отдать управление pywebview.
+
+    Трей поднимается в ``func`` после старта GUI: до ``events.shown``
+    ``hide``/``destroy`` не работают (pywebview ждёт это событие), и второй
+    экземпляр проверяется до создания окна - иначе он плодил бы иконку и
+    второй автоцикл.
+    """
     app = App()
-    app.log("info", "запуск интерфейса (webview)")
+    hidden_start = "--min" in sys.argv
+    app.log("info", f"запуск интерфейса (webview) - сборка {version.label()}")
+
+    holder: tray.Tray | None = None
+    if tray.enabled():
+        holder = tray.Tray(app.tray_spec, app.tray_action,
+                           log=lambda text: app.log("warning", text))
+        claim = holder.claim_singleton()
+        if not claim.get("ok"):
+            app.log("warning", f"трей: {claim.get('error')}")
+            holder = None
+        elif not claim.get("owner"):
+            app.log("info", tr("tray.second_instance"))
+            return 0
 
     # Запускаем background-обновление состояния сразу при старте
     app._start_state_polling()
@@ -1240,6 +1814,8 @@ def run() -> int:
         return deco
 
     api.hello = guard(app.hello)
+    api.set_lang = guard(app.set_lang)
+    api.version = guard(app.version)
     api.prepare_privileges = guard(app.prepare_privileges)
     api.register_task_now = op("регистрация задачи")(guard(app.register_task_now))
     api.state = guard(app.state)
@@ -1248,16 +1824,28 @@ def run() -> int:
     api.strategy_detail = guard(app.strategy_detail)
     api.export_preset = guard(app.export_preset)
     api.import_preset = guard(app.import_preset)
+    # CRUD пресетов: правят настройки, но могут столкнуться с применением -
+    # поэтому, как и другие мутации, под op
+    api.preset_save = op("сохранение пресета")(guard(app.preset_save))
+    api.preset_delete = op("удаление пресета")(guard(app.preset_delete))
+    api.preset_duplicate = op("копирование пресета")(guard(app.preset_duplicate))
     api.versions = guard(app.versions)
     api.check_update = guard(app.check_update)
     api.check_install = guard(app.check_install)
     api.presets = guard(app.presets)
     api.probes_run = guard(app.probes_run)
+    api.diagnose = guard(app.diagnose)
     api.probe_history = guard(app.probe_history)
     api.probe_groups = guard(app.probe_groups)
     api.probe_groups_add = guard(app.probe_groups_add)
     api.probe_groups_remove = guard(app.probe_groups_remove)
     api.select_cancel = guard(app.select_cancel)
+    # dev-линия: стратегии, авто-режим, трей
+    api.apply_strategy = guard(app.apply_strategy)
+    api.set_strategy_mode = guard(app.set_strategy_mode)
+    api.auto_run = guard(app.auto_run)
+    api.set_tray = guard(app.set_tray)
+    api.hide_window = guard(app.hide_window)
     api.cancel_operation = guard(app.cancel_operation)
     api.log_tail = guard(app.log_tail)
     api.open_log = guard(app.open_log)
@@ -1271,6 +1859,9 @@ def run() -> int:
     api.update_latest = op("обновление zapret")(guard(app.update_latest))
     api.repair_install = op("восстановление файлов")(guard(app.repair_install))
     api.install_release = op("скачивание релиза")(guard(app.install_release))
+    # список версий и скачивание выбранной (кнопки вкладки «Скачивание»)
+    api.available_releases = guard(app.available_releases)
+    api.download_release = op("скачивание версии")(guard(app.download_release))
     api.ab_run = op("A/B-тест")(guard(app.ab_run))
     api.select_run = op("перебор стратегий")(guard(app.select_run))
     # TgWsProxy: чтение/ссылка/автозапуск - без блокировки, мутации - по одной
@@ -1278,6 +1869,8 @@ def run() -> int:
     api.tg_check_update = guard(app.tg_check_update)
     api.tg_autostart = guard(app.tg_autostart)
     api.tg_link = guard(app.tg_link)
+    api.tg_connect = guard(app.tg_connect)
+    api.tg_check_conn = guard(app.tg_check_conn)
     api.tg_open_dir = guard(app.tg_open_dir)
     api.tg_install = op("установка TgWsProxy")(guard(app.tg_install))
     api.tg_start = op("старт TgWsProxy")(guard(app.tg_start))
@@ -1295,6 +1888,7 @@ def run() -> int:
         background_color="#12161c",
         text_select=True,
     )
+    app.window = win
     app.emitter.bind(win)
 
     # Закрытие окна останавливает background-обновление (None - не
@@ -1308,7 +1902,26 @@ def run() -> int:
     for line in dlog.tail(60):
         app.emitter.emit("log", line)
 
-    webview.start(debug=False)
+    def bootstrap() -> None:
+        """После старта GUI: иконка трея и старт скрытым по флагу --min."""
+        if holder:
+            res = holder.start()
+            if res.get("ok"):
+                app.tray = holder
+                app.log("info",
+                        f"трей: иконка зарегистрирована (hwnd={res.get('hwnd')}, {holder.icon_kind})")
+                app.tray_update()
+            else:
+                app.log("warning", tr("tray.unavailable",
+                                     reason=res.get("error") or "неизвестно"))
+        if hidden_start:
+            app.hide_window()
+
+    # --debug: DevTools WebView2 - консоль JS видна, пока правим фронтенд
+    # (в собранном exe флага нет, debug остаётся False)
+    webview.start(bootstrap, debug="--debug" in sys.argv)
+    app.stop_tray()      # окно закрыли (крестик = выход) - иконку убираем
+    app.window = None
     app.log("info", "интерфейс закрыт")
     # Погасить фоновый опрос (поток-демон всё равно умрёт вместе с процессом)
     app.stop()
