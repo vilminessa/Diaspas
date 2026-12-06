@@ -241,6 +241,17 @@ RU: dict[str, str] = {
     "ui.field.ip_exclusions": "IP-исключения (CIDR)",
     "ui.field.description": "описание",
     "ui.btn.save": "Сохранить",
+    "ui.update.app": "Проверить обновление Diaspas…",
+    "update.confirm": (
+        "Доступна версия {latest} (у вас {current}).\n"
+        "Скачать, проверить SHA-256 и перезапустить окно?\n\n"
+        "Текущий exe будет заменён."),
+    "update.none": "Diaspas {current} — последняя версия",
+    "update.restart": "Обновлено до {latest} — перезапуск…",
+    "update.not_frozen": "Обновление доступно только в exe-сборке.",
+    "update.no_digest": "У релиза нет sha256-дайджеста — файл не скачивается.",
+    "update.digest_mismatch": "Контрольная сумма не совпала — файл не установлен.",
+    "update.download_failed": "Не удалось скачать обновление: {error}",
 }
 
 EN: dict[str, str] = {
@@ -470,6 +481,17 @@ EN: dict[str, str] = {
     "ui.field.ip_exclusions": "IP exclusions (CIDR)",
     "ui.field.description": "description",
     "ui.btn.save": "Save",
+    "ui.update.app": "Check for Diaspas update…",
+    "update.confirm": (
+        "Version {latest} is available (you have {current}).\n"
+        "Download, verify SHA-256 and restart the window?\n\n"
+        "The current exe will be replaced."),
+    "update.none": "Diaspas {current} is the latest version",
+    "update.restart": "Updated to {latest} — restarting…",
+    "update.not_frozen": "Updates are only available in the exe build.",
+    "update.no_digest": "The release has no sha256 digest — the file won't be downloaded.",
+    "update.digest_mismatch": "Checksum mismatch — the file was not installed.",
+    "update.download_failed": "Failed to download the update: {error}",
 }
 
 LANGS: tuple[str, ...] = ("ru", "en")

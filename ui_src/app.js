@@ -49,6 +49,19 @@ function applyStaticLang(lang) {
   });
 }
 
+/* Перевод по ключу каталога (волна 2 мигрирует сюда остальные строки):
+   словарь - window.__I18N, {поля} подставляются как в Python str.format. */
+function t(key, vars) {
+  const table = I18N[(I18N.lang || "ru")] || {};
+  let s = table[key] || (I18N.ru || {})[key] || key;
+  if (vars) {
+    Object.keys(vars).forEach((k) => {
+      s = s.split("{" + k + "}").join(String(vars[k]));
+    });
+  }
+  return s;
+}
+
 /* ── состояние фронтенда ─────────────────────────────────────── */
 const S = {
   tab: "overview",
@@ -783,6 +796,39 @@ async function importPresetFile() {
     }
   };
   input.click();
+}
+
+/* ── самообновление Diaspas (Этап F3) ───────────────────────────────── */
+
+async function runSelfUpdate() {
+  if (S.busy) return;
+  setBusy(true, "проверяю обновление Diaspas…");
+  try {
+    const res = await api().app_update_check();
+    if (!res || !res.ok) {
+      toast("Обновление: " + ((res && res.error) || "не удалось"), "err");
+      return;
+    }
+    if (!res.update_available) {
+      const text = t("update.none", { current: res.label || res.current });
+      $("#selfupdate-note").textContent = text;
+      toast(text, "ok");
+      return;
+    }
+    const ok = await confirmBox("Обновление Diaspas",
+      t("update.confirm", { latest: res.latest, current: res.current }));
+    if (!ok) return;
+    setBusy(true, "обновляю Diaspas…");
+    const run = await api().app_update_run();
+    if (!run || !run.ok) {
+      toast("Обновление: " + ((run && run.error) || "не удалось"), "err");
+    }
+    // ok: окно закроется само, babysitter запустит новую сборку
+  } catch (e) {
+    toast("Ошибка обновления: " + e, "err");
+  } finally {
+    setBusy(false, "готов");
+  }
 }
 
 async function applyChosenStrategy() {
@@ -1917,6 +1963,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#youtube-ws-select").onchange = changeYoutubeWs;
   $("#tray-enabled").onchange = (e) => setTray(e.target.checked);
   $("#btn-hide-window").onclick = hideWindow;
+  $("#btn-selfupdate").onclick = runSelfUpdate;
   // перенос связки «пресет + стратегия + списки»
   $("#btn-export-preset").onclick = exportCurrentPreset;
   $("#btn-import-preset").onclick = importPresetBundle;

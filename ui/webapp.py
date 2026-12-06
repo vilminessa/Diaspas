@@ -33,6 +33,7 @@ from core import abtest, autoselect, autoswitch, history, installs, log as dlog,
 from core import presets as presets_mod
 from core import probes, release, service, strategies as strategies_mod, tgproxy, tray, win32
 from core import youtube_ws
+from core import selfupdate
 from core import diagnose as diagnose_mod
 from core import watchdog as watchdog_mod
 from i18n import lang as i18n_lang, set_lang as i18n_set_lang, tr
@@ -893,6 +894,50 @@ class App:
         except Exception:  # noqa: BLE001
             self.log("exception", "откат после обновления")
             return False
+
+    # -- самообновление Diaspas (Этап F3) ---------------------------------
+
+    def app_update_check(self) -> dict:
+        """Есть ли сборка Diaspas новее текущей (свой публичный релиз)."""
+        return selfupdate.check()
+
+    def app_update_run(self) -> dict:
+        """Скачать, проверить SHA-256, заменить exe и перезапуститься."""
+        chk = selfupdate.check()
+        if not chk.get("ok"):
+            self.log("error", f"обновление Diaspas: {chk.get('error')}")
+            return chk
+        if not chk.get("update_available"):
+            return {"ok": True, "up_to_date": True,
+                    "current": chk.get("current"),
+                    "label": chk.get("label")}
+        rel = chk.get("release") or {}
+        tag = str(chk.get("latest") or "")
+        self.log("info", f"обновление Diaspas: {version.label()} -> {tag}")
+        try:
+            path = selfupdate.download(rel)
+            selfupdate.verify(path, rel.get("digest"))
+            res = selfupdate.apply(path)
+        except (selfupdate.UpdateError, release.ReleaseError) as exc:
+            self.log("error", f"обновление Diaspas: {exc}")
+            return {"ok": False, "error": str(exc)}
+        if not res.get("ok"):
+            return res
+        self.log("info", "обновление Diaspas: установлено, перезапуск")
+        self.emitter.emit("toast",
+                          {"text": tr("update.restart", latest=tag),
+                           "kind": ""})
+        # окно закроется с паузой (тост успевает показаться); babysitter-cmd
+        # из apply() запустит новую сборку после выхода процесса
+        threading.Timer(1.0, self._close_for_restart).start()
+        return {"ok": True, "tag": tag, "restarting": True}
+
+    def _close_for_restart(self) -> None:
+        try:
+            if self.window is not None:
+                self.window.destroy()
+        except Exception:  # noqa: BLE001 - окно могло закрыться само
+            self.log("exception", "закрытие окна после обновления")
 
     # -- ремонт установки ------------------------------------------------
 
@@ -1857,6 +1902,9 @@ def run() -> int:
     api.rollback_version = op("откат версии")(guard(app.rollback_version))
     api.remove_version = op("удаление версии")(guard(app.remove_version))
     api.update_latest = op("обновление zapret")(guard(app.update_latest))
+    # самообновление Diaspas: замена exe и перезапуск - только как операция
+    api.app_update_check = guard(app.app_update_check)
+    api.app_update_run = op("обновление Diaspas")(guard(app.app_update_run))
     api.repair_install = op("восстановление файлов")(guard(app.repair_install))
     api.install_release = op("скачивание релиза")(guard(app.install_release))
     # список версий и скачивание выбранной (кнопки вкладки «Скачивание»)
