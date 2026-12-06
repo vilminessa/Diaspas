@@ -400,6 +400,16 @@ RU: dict[str, str] = {
     "ui.ws.fake": "fake — фейк + disorder",
     "ui.ws.disorder": "disorder (по умолчанию)",
     "ui.ws.disorder2": "disorder2",
+    # -- Этап H: закрытие окна при живом авто/переборе, сироты winws -----
+    "ui.close.title": "Идёт автоподбор или перебор",
+    "ui.close.body": "Перебор сейчас управляет службой zapret. Закрыть — перебор прервётся и служба будет восстановлена; свёрнутое в трей окно дождётся завершения сам.",
+    "ui.close.btn_close": "Закрыть (прервать)",
+    "ui.close.btn_tray": "Свернуть в трей",
+    "ui.orphan.kill": "Завершить висящий процесс",
+    "ui.orphan.kill_confirm": "Завершить висящий процесс обхода?",
+    "ui.orphan.kill_body": "Служба остановлена, а процесс только держит WinDivert и мешает запуску. После завершения службу можно запустить.",
+    "ui.orphan.killing": "завершаю процесс…",
+    "ui.orphan.killed": "Процесс завершён",
 }
 
 EN: dict[str, str] = {
@@ -788,6 +798,16 @@ EN: dict[str, str] = {
     "ui.ws.fake": "fake — fake + disorder",
     "ui.ws.disorder": "disorder (default)",
     "ui.ws.disorder2": "disorder2",
+    # -- Stage H: window close during auto/run, winws orphans -------------
+    "ui.close.title": "Auto selection or strategy run in progress",
+    "ui.close.body": "The run currently controls the zapret service. Closing will interrupt it and the service will be restored; a minimized window waits for completion on its own.",
+    "ui.close.btn_close": "Close (interrupt)",
+    "ui.close.btn_tray": "Minimize to tray",
+    "ui.orphan.kill": "Terminate lingering process",
+    "ui.orphan.kill_confirm": "Terminate the lingering bypass process?",
+    "ui.orphan.kill_body": "The service is stopped while the process only holds WinDivert and blocks startup. Once terminated, the service can be started.",
+    "ui.orphan.killing": "terminating process…",
+    "ui.orphan.killed": "Process terminated",
 }
 
 LANGS: tuple[str, ...] = ("ru", "en")

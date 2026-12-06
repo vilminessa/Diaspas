@@ -19,6 +19,7 @@ UAC на каждую стратегию был бы невыносим.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import time
 from pathlib import Path
@@ -336,6 +337,17 @@ def _register() -> bool:
     return False
 
 
+# was_running последнего перебора: close_answer (закрытие окна) должен
+# знать, возвращать ли службу, если потребитель не дошёл до своего
+# finally (процесс окна умер или задачу добили).
+_last_was_running: bool | None = None
+
+
+def last_was_running() -> bool | None:
+    """Была ли служба запущена до последнего перебора (None - перебора не было)."""
+    return _last_was_running
+
+
 def run(root, strategies: list[str] | None = None, log=None,
         on_progress=None, wait: float = 600.0,
         stop_on_full: bool = False) -> dict | None:
@@ -349,6 +361,8 @@ def run(root, strategies: list[str] | None = None, log=None,
     import ctypes
     import os
     import subprocess
+
+    global _last_was_running
 
     root = Path(root)
     from . import installs
@@ -437,6 +451,7 @@ def run(root, strategies: list[str] | None = None, log=None,
     # Перебор гасит winws в конце (finally помощника) - служба уходит в
     # STOPPED. Запоминаем состояние, чтобы не оставить ПК без обхода.
     was_running = service.state().running
+    _last_was_running = was_running
 
     data = _wait_result(work, token, wait, log=log,
                         on_progress=on_progress, restore=was_running)
@@ -464,6 +479,51 @@ def cancel() -> None:
         flag.write_text("1", encoding="ascii")
     except OSError:
         pass
+
+
+def stop_task() -> bool:
+    """Остановить задачу перебора жёстко (прерывание закрытием окна).
+
+    cancel.flag работает между стратегиями (~5 с), но если потребителя
+    нет или он висит, закрытие окна не может ждать - задачу гасим.
+    """
+    schtasks = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
+                            "System32", "schtasks.exe")
+    try:
+        out = subprocess.run([schtasks, "/End", "/TN", "DiaspasSelector"],
+                             capture_output=True, timeout=25,
+                             creationflags=_NO_WINDOW)
+        return out.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def is_active(timeout: float = 8.0) -> bool:
+    """Идёт ли перебор прямо сейчас, даже если окна-потребителя нет.
+
+    Два признака: задача DiaspasSelector в состоянии Running (имя
+    состояния в Get-ScheduledTask всегда английское - байтовая сверка
+    безопасна на любой локали) или свежий runner.log (fallback на
+    ShellExecuteW-запуск, где задачи нет вовсе).
+    """
+    ps = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
+                      r"System32\WindowsPowerShell\v1.0\powershell.exe")
+    try:
+        out = subprocess.run(
+            [ps, "-NoProfile", "-Command",
+             "(Get-ScheduledTask -TaskName DiaspasSelector "
+             "-ErrorAction SilentlyContinue).State"],
+            capture_output=True, timeout=timeout,
+            creationflags=_NO_WINDOW)
+        if b"Running" in (out.stdout or b""):
+            return True
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        mtime = (_work_dir() / "runner.log").stat().st_mtime
+        return (time.time() - mtime) < 10
+    except OSError:
+        return False
 
 
 def _wait_result(work: Path, token: str, wait: float, log=None,

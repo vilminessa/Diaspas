@@ -116,6 +116,11 @@ class App:
         # watchdog падающей службы + последнее ServiceState для него
         self._watchdog = watchdog_mod.Watchdog()
         self._last_st = None
+        # последнее известное состояние running для лога переходов
+        # (None = переходов ещё не было, начальное состояние не логируем)
+        self._last_logged_running: bool | None = None
+        # диалог закрытия: подтверждённый выход не должен спрашивать снова
+        self._close_confirmed = False
 
     # -- background обновление состояния -------------------------------
 
@@ -132,12 +137,47 @@ class App:
             try:
                 data = self._collect_state()
                 self._watchdog_tick()
+                self._log_service_transition(data)
                 if data != last:
                     last = data
                     self.emitter.emit("state", data)
             except Exception:  # noqa: BLE001 - цикл не должен ронять нитку
                 dlog.exception("фоновое обновление состояния")
             time.sleep(_STATE_POLL_SECONDS)
+
+    def _service_context(self) -> str:
+        """Кто вероятно управляет службой в данный момент (для журнала)."""
+        if self._auto_running:
+            return "автоподбор"
+        if self._select_running:
+            return "перебор"
+        op = oplock.current()
+        if op:
+            return f"операция «{op}»"
+        return "вне операции Diaspas"
+
+    def _log_service_transition(self, data: dict) -> None:
+        """Каждый переход службы - в журнал с PID, exit-кодом и контекстом.
+
+        Перебор гасит процесс службы силой (Stop-Winws), и в SCM это
+        выглядит как «неожиданно завершена» - без контекста падение и
+        штатный стоп неразличимы, а при закрытом окне переход не виден
+        вообще. Логируется только из фонового цикла, чтобы ручные
+        обновления состояния не плодили дубли.
+        """
+        running = bool(data.get("running"))
+        prev, self._last_logged_running = self._last_logged_running, running
+        if prev is None or prev == running:
+            return
+        pid = int(data.get("pid") or 0)
+        exit_code = int(data.get("exit_code") or 0)
+        ctx = self._service_context()
+        if running:
+            self.log("info", f"служба: запущена (pid={pid}) - {ctx}")
+        else:
+            proc = f"winws pid={pid}" if pid else "процесса нет"
+            self.log("warning",
+                     f"служба: остановлена (exit={exit_code}, {proc}) - {ctx}")
 
     def _start_state_polling(self) -> None:
         """Запустить background-обновление состояния."""
@@ -149,11 +189,15 @@ class App:
     def _watchdog_tick(self) -> None:
         """Падение службы: автоперезапуск с лимитом вместо молчаливого «стояла».
 
-        Перебор и операции сами управляют службой - во время них не
-        вмешиваемся (oplock/current + _select_running).
+        Перебор, автоподбор и операции сами управляют службой - во время
+        них не вмешиваемся (oplock/current + _select_running +
+        _auto_running): селектор гасит процесс службы силой, и без этого
+        guard'а стоп читался бы как падение, а рестарт гонялся бы с
+        перебором, сжигая лимит попыток.
         """
         st = self._last_st
-        if st is None or self._select_running or oplock.current():
+        if (st is None or self._select_running or self._auto_running
+                or oplock.current()):
             return
         action = self._watchdog.observe(st)
         if not action:
@@ -167,6 +211,9 @@ class App:
                 "text": f"Служба упала - перезапускаю ({n}/{total}). "
                         f"Если повторится: WinDivert/антивирус.",
                 "kind": ""})
+            # сначала снять сирот/занятый WinDivert (иначе старт молча
+            # падает: процесс драйвера ещё держит старый winws), потом старт
+            service.stop(log=self.log)
             res = service.start(log=self.log)
             if not (res or {}).get("ok"):
                 self.log("warning", "watchdog: автоперезапуск не удался: "
@@ -332,6 +379,7 @@ class App:
         return {
             "installed": st.installed,
             "running": st.running,
+            "exit_code": st.exit_code,
             "start_type": st.start_type,
             "strategy": st.strategy,
             # имя файла и короткая метка - для select'а и подсветки:
@@ -1541,6 +1589,72 @@ class App:
             except Exception:  # noqa: BLE001
                 self.log("exception", "обновление трея")
 
+    def close_answer(self, action: str) -> dict:
+        """Выбор в диалоге закрытия окна (см. on_closing): close/tray/cancel.
+
+        «close» - прервать автоподбор/перебор и выйти чисто: cancel.flag
+        останавливает селектор между стратегиями, у его потребителя
+        (_wait_result) службу возвращает finally с restore=was_running.
+        Если потребитель не отреагировал - задачу добиваем сами и службу
+        поднимаем вручную (только если до перебора она работала).
+        """
+        action = str(action or "")
+        if action == "cancel":
+            self.log("info", "закрытие окна отменено пользователем")
+            return {"ok": True, "action": "cancel"}
+        if action == "tray":
+            self.log("info", "закрытие окна: в трей, автоцикл доработает")
+            return self.hide_window()
+        if action != "close":
+            return {"ok": False, "error": f"неизвестный выбор {action!r}"}
+
+        was_running = autoselect.last_was_running()
+        self.log("info", "закрытие окна: прерываю автоподбор/перебор")
+        autoselect.cancel()
+        deadline = time.time() + 25
+        while time.time() < deadline and (
+                self._auto_running or self._select_running
+                or autoselect.is_active()):
+            time.sleep(0.5)
+        if self._auto_running or self._select_running \
+                or autoselect.is_active():
+            # не остановился сам: result не придёт, потребитель провисел
+            # бы до таймаута - гасим задачу принудительно
+            self.log("warning", "закрытие: перебор не остановился - "
+                                "останавливаю задачу")
+            autoselect.stop_task()
+            time.sleep(2.0)
+        # восстановление: if finally потребителя уже отработал - служба
+        # на месте и условие не сработает; если was_running неизвестен
+        # (перебора не было) - не вмешиваемся
+        if was_running and not service.state().running:
+            self.log("info", "закрытие: возвращаю службу после "
+                             "прерванного перебора")
+            service.start(log=self.log)
+        self._close_confirmed = True
+        self.stop()
+        if self.window is not None:
+            try:
+                self.window.destroy()
+            except Exception:  # noqa: BLE001
+                self.log("exception", "destroy окна (закрытие)")
+        return {"ok": True, "action": "close"}
+
+    def orphan_cleanup(self) -> dict:
+        """Завершить winws-сироту при остановленной службе (Диагностика)."""
+        st = service.state()
+        if st.running:
+            return {"ok": False, "error": "служба работает - процесс не сирота"}
+        if not st.pid:
+            return {"ok": True, "cleaned": False}
+        self.log("warning",
+                 f"сирота: завершаю процесс обхода pid={st.pid} при "
+                 "остановленной службе")
+        res = service.stop(log=self.log)
+        ok = bool((res or {}).get("ok"))
+        self.emitter.emit("state", self.state())
+        return {"ok": ok, "cleaned": ok}
+
     def tray_spec(self) -> tray.TraySpec:
         """Меню трея по текущему состоянию: строится на каждый правый клик."""
         return tray.tray_model(self.state(), self.presets(),
@@ -1912,6 +2026,8 @@ def run() -> int:
     api.download_release = op("скачивание версии")(guard(app.download_release))
     api.ab_run = op("A/B-тест")(guard(app.ab_run))
     api.select_run = op("перебор стратегий")(guard(app.select_run))
+    api.close_answer = guard(app.close_answer)
+    api.orphan_cleanup = op("зачистка сирот")(guard(app.orphan_cleanup))
     # TgWsProxy: чтение/ссылка/автозапуск - без блокировки, мутации - по одной
     api.tg_state = guard(app.tg_state)
     api.tg_check_update = guard(app.tg_check_update)
@@ -1939,10 +2055,23 @@ def run() -> int:
     app.window = win
     app.emitter.bind(win)
 
-    # Закрытие окна останавливает background-обновление (None - не
-    # отменяем закрытие, просто гасим цикл)
+    # Закрытие окна: пока авто/перебор живы (или идёт внешний перебор без
+    # окна) - процесс окна нужен как потребитель результата: без него
+    # служба осталась бы остановленной. Спрашиваем (False = отмена
+    # закрытия, выбор приходит через close_answer), иначе - штатный выход.
     def on_closing():
+        if app._close_confirmed:
+            app.stop()
+            return None
+        if app._auto_running or app._select_running \
+                or autoselect.is_active(timeout=3.0):
+            app.emitter.emit("close_confirm", {
+                "auto": app._auto_running,
+                "select": app._select_running,
+                "external": not (app._auto_running or app._select_running)})
+            return False
         app.stop()
+        return None
 
     win.events.closing += on_closing
 

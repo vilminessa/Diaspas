@@ -249,6 +249,10 @@
       </div>
       <!-- вердикт «Диагностика»: что сломано + что делать, одной строкой -->
       <div id="diagnose-result" class="state-next hidden"></div>
+      <!-- появляется при вердикте «сирота»: служба остановлена, а winws жив -->
+      <div class="btn-row hidden" id="orphan-row">
+        <button id="btn-kill-orphan" class="btn danger">Завершить висящий процесс</button>
+      </div>
       <div class="table-wrap">
         <table class="table" id="probe-table">
           <thead><tr><th>Группа</th><th>Цель</th><th>Результат</th><th>мс</th><th>Причина</th></tr></thead>
@@ -383,6 +387,8 @@
     <div class="modal-title" id="modal-title"></div>
     <div class="modal-body" id="modal-body"></div>
     <div class="btn-row right">
+      <!-- третья кнопка - только в диалоге закрытия (скрыта по умолчанию) -->
+      <button class="btn hidden" id="modal-extra">Свернуть в трей</button>
       <button class="btn" id="modal-cancel">Отмена</button>
       <button class="btn primary" id="modal-ok">ОК</button>
     </div>

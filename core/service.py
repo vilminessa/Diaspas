@@ -142,6 +142,19 @@ try {
             }
         }
         "start" {
+            # Сироты: служба остановлена, а winws/winws2 жив - драйвер
+            # занят, новый старт падает (1067 / «не поднимается»). Во
+            # время перебора сюда не попадают: watchdog и операции закрыты
+            # guard'ами, а селектор гасит процесс сам перед каждой стратегией.
+            $svc0 = Get-Service -Name "zapret" -ErrorAction SilentlyContinue
+            if (-not ($svc0 -and $svc0.Status -eq "Running")) {
+                $orphans = Get-Process -Name "winws","winws2" -ErrorAction SilentlyContinue
+                if ($orphans) {
+                    LG ("start: убираю сироту winws pid=" + ($orphans.Id -join ","))
+                    $orphans | Stop-Process -Force
+                    Start-Sleep -Milliseconds 700
+                }
+            }
             & sc.exe start zapret 2>&1 | Out-Null
             Start-Sleep -Seconds 2
             Finish ([PSCustomObject]@{ ok = $true; action = "start"; state = (Get-State) })

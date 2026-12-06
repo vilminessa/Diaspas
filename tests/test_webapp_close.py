@@ -1,0 +1,185 @@
+"""Этап H: диалог закрытия окна при живом авто/переборе + сироты winws.
+
+Регрессия: окно - потребитель результата перебора. Закрытие посреди
+автоцикла убивало процесс, селектор дорабатывал молча, служба оставалась
+в STOPPED, а winws-сирота держал теперь уже свободный WinDivert.
+"""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from core import autoselect, paths, service  # noqa: E402
+from ui.webapp import App  # noqa: E402
+
+
+def make_app(tmp_path, monkeypatch, *, running=False, was_running=True):
+    """App с изолированными настройками и подменённой службой.
+
+    running=False - служба после перебора (штатно остановлена);
+    was_running - состояние службы ДО перебора (last_was_running).
+    """
+    monkeypatch.setattr(paths, "app_dir", lambda: tmp_path)
+    paths.write_settings({"active_preset": "ubisoft"})
+    st = service.ServiceState(installed=True, running=running,
+                              start_type="Automatic",
+                              strategy="general (ALT11)",
+                              pid=0 if running else 4242, binpath="")
+    monkeypatch.setattr(service, "state", lambda log=None: st)
+    monkeypatch.setattr(autoselect, "cancel", lambda: None)
+    monkeypatch.setattr(autoselect, "stop_task", lambda: True)
+    monkeypatch.setattr(autoselect, "is_active", lambda timeout=8.0: False)
+    monkeypatch.setattr(autoselect, "last_was_running",
+                        lambda: was_running)
+    app = App()
+    return app, st
+
+
+# -- close_answer ------------------------------------------------------------
+
+def test_close_answer_cancel_does_nothing(tmp_path, monkeypatch):
+    app, _ = make_app(tmp_path, monkeypatch)
+    started = []
+    monkeypatch.setattr(service, "start",
+                        lambda log=None: started.append(1) or {"ok": True})
+    res = app.close_answer("cancel")
+    assert res == {"ok": True, "action": "cancel"}
+    assert started == [], "отмена ничего не трогает"
+    assert app._running is True, "опрос состояния живёт"
+
+
+def test_close_answer_tray_hides_window(tmp_path, monkeypatch):
+    app, _ = make_app(tmp_path, monkeypatch)
+    hidden = []
+    monkeypatch.setattr(app, "hide_window",
+                        lambda: hidden.append(1) or {"ok": True})
+    res = app.close_answer("tray")
+    assert res["ok"] and hidden == [1]
+    assert app._running is True, "в трей автоцикл дорабатывает - окно живо"
+
+
+def test_close_answer_close_restores_service(tmp_path, monkeypatch):
+    """Прерывание: was_running=True, служба не встала сама - поднимаем."""
+    app, _ = make_app(tmp_path, monkeypatch, was_running=True)
+    started = []
+    monkeypatch.setattr(service, "start",
+                        lambda log=None: started.append(1) or {"ok": True})
+    res = app.close_answer("close")
+    assert res == {"ok": True, "action": "close"}
+    assert started == [1], "служба должна вернуться после прерывания"
+    assert app._close_confirmed is True
+    assert app._running is False, "опрос погашен перед выходом"
+
+
+def test_close_answer_close_skips_restore_when_was_stopped(tmp_path,
+                                                           monkeypatch):
+    """До перебора служба не работала - после прерывания не поднимаем."""
+    app, _ = make_app(tmp_path, monkeypatch, was_running=False)
+    started = []
+    monkeypatch.setattr(service, "start",
+                        lambda log=None: started.append(1) or {"ok": True})
+    res = app.close_answer("close")
+    assert res["ok"]
+    assert started == [], "не наша инициатива - служба не возвращается"
+
+
+def test_close_answer_close_keeps_service_if_already_up(tmp_path, monkeypatch):
+    """Потребитель успел доработать сам (finally) - второй раз не трогаем."""
+    app, st = make_app(tmp_path, monkeypatch, was_running=True,
+                       running=True)
+    started = []
+    monkeypatch.setattr(service, "start",
+                        lambda log=None: started.append(1) or {"ok": True})
+    res = app.close_answer("close")
+    assert res["ok"]
+    assert started == []
+
+
+def test_close_answer_force_stops_stuck_task(tmp_path, monkeypatch):
+    """Перебор не остановился за отведённое время - задачу добиваем."""
+    app, _ = make_app(tmp_path, monkeypatch, was_running=True)
+    # is_active всегда True: while упирается в deadline, добивка обязательна
+    monkeypatch.setattr(autoselect, "is_active", lambda timeout=8.0: True)
+    stopped = []
+    monkeypatch.setattr(autoselect, "stop_task", lambda: stopped.append(1))
+    started = []
+    monkeypatch.setattr(service, "start",
+                        lambda log=None: started.append(1) or {"ok": True})
+    # время: deadline считается от первого вызова, затем цикл выходит
+    ticks = iter([1000.0, 1000.0, 1100.0])
+    monkeypatch.setattr("ui.webapp.time.time", lambda: next(ticks))
+    monkeypatch.setattr("ui.webapp.time.sleep", lambda _s: None)
+    res = app.close_answer("close")
+    assert res["ok"]
+    assert stopped == [1], "зависшую задачу нужно остановить принудительно"
+    assert started == [1], "после добивки службу возвращаем сами"
+
+
+def test_close_answer_unknown_action(tmp_path, monkeypatch):
+    app, _ = make_app(tmp_path, monkeypatch)
+    res = app.close_answer("zap")
+    assert res["ok"] is False
+
+
+# -- orphan_cleanup ----------------------------------------------------------
+
+def test_orphan_cleanup_kills_when_service_stopped(tmp_path, monkeypatch):
+    app, st = make_app(tmp_path, monkeypatch, running=False)
+    stopped = []
+    monkeypatch.setattr(service, "stop",
+                        lambda log=None: stopped.append(1) or {"ok": True})
+    res = app.orphan_cleanup()
+    assert res == {"ok": True, "cleaned": True}
+    assert stopped == [1]
+
+
+def test_orphan_cleanup_refuses_when_service_running(tmp_path, monkeypatch):
+    app, st = make_app(tmp_path, monkeypatch, running=True)
+    stopped = []
+    monkeypatch.setattr(service, "stop",
+                        lambda log=None: stopped.append(1) or {"ok": True})
+    res = app.orphan_cleanup()
+    assert res["ok"] is False
+    assert stopped == [], "рабочий процесс - не сирота, не трогаем"
+
+
+def test_orphan_cleanup_noop_without_process(tmp_path, monkeypatch):
+    app, st = make_app(tmp_path, monkeypatch, running=False)
+    # pid=0: висящего процесса нет
+    st.pid = 0
+    stopped = []
+    monkeypatch.setattr(service, "stop",
+                        lambda log=None: stopped.append(1) or {"ok": True})
+    res = app.orphan_cleanup()
+    assert res == {"ok": True, "cleaned": False}
+    assert stopped == []
+
+
+# -- is_active: перебор идёт, хотя окна-потребителя нет ----------------------
+
+def test_is_active_true_on_running_task(monkeypatch, tmp_path):
+    monkeypatch.setattr(paths, "app_dir", lambda: tmp_path)
+
+    class Out:
+        stdout = b"Running\r\n"
+
+    monkeypatch.setattr(autoselect.subprocess, "run",
+                        lambda *a, **k: Out())
+    assert autoselect.is_active() is True
+
+
+def test_is_active_falls_back_to_fresh_runner_log(monkeypatch, tmp_path):
+    """Задачи нет (ShellExecuteW-путь), но runner.log свежий - идёт."""
+    monkeypatch.setattr(paths, "app_dir", lambda: tmp_path)
+
+    class Out:
+        stdout = b"Ready\r\n"
+
+    monkeypatch.setattr(autoselect.subprocess, "run",
+                        lambda *a, **k: Out())
+    assert autoselect.is_active() is False, "нет ни задачи, ни лога"
+    work = tmp_path / "service"
+    work.mkdir(parents=True, exist_ok=True)
+    (work / "runner.log").write_text("boot", encoding="ascii")
+    assert autoselect.is_active() is True

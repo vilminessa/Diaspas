@@ -110,15 +110,47 @@ function confirmBox(title, body) {
   return new Promise((resolve) => {
     $("#modal-title").textContent = title;
     $("#modal-body").textContent = body;
+    $("#modal-extra").classList.add("hidden");   // третья кнопка - только close
     $("#modal").classList.remove("hidden");
     const ok = $("#modal-ok"), cancel = $("#modal-cancel");
     const done = (val) => {
       $("#modal").classList.add("hidden");
       ok.onclick = cancel.onclick = null;
+      ok.textContent = t("ui.btn.ok");
+      cancel.textContent = t("ui.btn.cancel");
       resolve(val);
     };
     ok.onclick = () => done(true);
     cancel.onclick = () => done(false);
+  });
+}
+
+/* Трёхкнопочный диалог закрытия окна при живом авто/переборе.
+   Возвращает "close" | "tray" | "cancel". */
+function closeConfirmBox(title, body) {
+  title = tx(title);
+  body = tx(body);
+  return new Promise((resolve) => {
+    $("#modal-title").textContent = title;
+    $("#modal-body").textContent = body;
+    const extra = $("#modal-extra");
+    extra.classList.remove("hidden");
+    extra.textContent = t("ui.close.btn_tray");
+    $("#modal").classList.remove("hidden");
+    const ok = $("#modal-ok"), cancel = $("#modal-cancel");
+    ok.textContent = t("ui.close.btn_close");
+    cancel.textContent = t("ui.btn.cancel");
+    const done = (val) => {
+      $("#modal").classList.add("hidden");
+      ok.onclick = cancel.onclick = extra.onclick = null;
+      extra.classList.add("hidden");
+      ok.textContent = t("ui.btn.ok");
+      cancel.textContent = t("ui.btn.cancel");
+      resolve(val);
+    };
+    ok.onclick = () => done("close");
+    extra.onclick = () => done("tray");
+    cancel.onclick = () => done("cancel");
   });
 }
 
@@ -1580,6 +1612,8 @@ async function runDiagnose() {
       lines.push("с прошлого замера: " + res.changes.join(", "));
     }
     box.textContent = lines.join("\n");
+    // сирота: служба остановлена, но winws жив - даём кнопку зачистки
+    $("#orphan-row").classList.toggle("hidden", res.kind !== "orphan");
     toast(res.title, res.kind === "ok" ? "ok" : "err");
   } catch (e) {
     toast("Диагностика: " + e, "err");
@@ -1990,6 +2024,24 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#btn-quick-probe").onclick = () => { switchTab("diagnostics"); runProbes(); };
   $("#btn-probe").onclick = runProbes;
   $("#btn-diagnose").onclick = runDiagnose;
+  $("#btn-kill-orphan").onclick = async () => {
+    const okBox = await confirmBox(t("ui.orphan.kill_confirm"),
+                                   t("ui.orphan.kill_body"));
+    if (!okBox) return;
+    setBusy(true, t("ui.orphan.killing"));
+    try {
+      const res = await api().orphan_cleanup();
+      if (res && res.ok) toast(t("ui.orphan.killed"), "ok");
+      else toast(t("err.error_prefix") +
+                 ((res && res.error) || t("msg.cant")), "err");
+    } catch (e) {
+      toast(t("err.error_prefix") + e, "err");
+    } finally {
+      setBusy(false, t("msg.ready"));
+      await refreshState();
+      await runDiagnose();   // вердикт пересчитать: сирота должна уйти
+    }
+  };
   $("#btn-history-refresh").onclick = refreshHistory;
   $("#btn-pg-add").onclick = addProbeTarget;
   $("#btn-pg-remove").onclick = removeProbeGroup;
@@ -2052,6 +2104,16 @@ document.addEventListener("DOMContentLoaded", () => {
   window.diaspas.on("select_progress", (p) => renderSelectProgress(p));
   window.diaspas.on("busy", (b) => setBusy(!!b.busy, b.label));
   window.diaspas.on("toast", (t) => toast(t.text, t.kind));
+  // трей просит подтвердить закрытие: авто/перебор ещё работают
+  window.diaspas.on("close_confirm", async () => {
+    const action = await closeConfirmBox(t("ui.close.title"),
+                                         t("ui.close.body"));
+    try {
+      await api().close_answer(action);
+    } catch (e) {
+      toast(t("err.error_prefix") + e, "err");
+    }
+  });
   // трей просит конкретную вкладку («Журнал») - окно может быть скрыто
   window.diaspas.on("tab", (t) => { if (t && t.tab) switchTab(t.tab); });
 
