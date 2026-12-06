@@ -68,6 +68,14 @@ function t(key, vars) {
   return s;
 }
 
+/* Перевод константного текста по by_text (best effort): тосты, модалы и
+   статус-бар переводятся здесь без правки каждого вызова; строкам с
+   переменными нужен t() на месте вызова. */
+function tx(s) {
+  const en = (I18N.by_text || {})[normI18n(s)];
+  return (I18N.lang === "en" && en) ? en : s;
+}
+
 /* ── состояние фронтенда ─────────────────────────────────────── */
 const S = {
   tab: "overview",
@@ -90,13 +98,15 @@ const S = {
 /* ── мелкие утилиты ─────────────────────────────────────────── */
 function toast(text, kind = "") {
   const el = $("#toast");
-  el.textContent = text;
+  el.textContent = tx(text);
   el.className = `toast ${kind}`;
   clearTimeout(el._t);
   el._t = setTimeout(() => el.classList.add("hidden"), 4200);
 }
 
 function confirmBox(title, body) {
+  title = tx(title);
+  body = tx(body);
   return new Promise((resolve) => {
     $("#modal-title").textContent = title;
     $("#modal-body").textContent = body;
@@ -113,6 +123,8 @@ function confirmBox(title, body) {
 }
 
 function promptBox(title, body, value = "") {
+  title = tx(title);
+  body = tx(body);
   return new Promise((resolve) => {
     $("#modal-input-title").textContent = title;
     $("#modal-input-body").textContent = body;
@@ -137,7 +149,7 @@ function setBusy(busy, label) {
   // «Отменить» доступна пока операция идёт: отказ от долгой закачки -
   // нормальное действие, а не ошибка
   $("#btn-cancel-op").classList.toggle("hidden", !busy);
-  if (label !== undefined) $("#statusbar-text").textContent = label;
+  if (label !== undefined) $("#statusbar-text").textContent = tx(label);
   // блокировка действий: пока занято, кнопки не дёргают
   document.querySelectorAll(".tab, #preset-grid button, .card .btn, .card select")
     .forEach((b) => { b.disabled = busy; });
@@ -766,11 +778,12 @@ async function exportCurrentPreset() {
 
 async function finishPresetImport(res) {
   if (res && res.ok) {
-    toast("Пресет добавлен: " + res.key, "ok");
+    toast(t("msg.preset.imported", { key: res.key }), "ok");
     await refreshPresets();
     await refreshStrategies();
   } else {
-    toast("Импорт: " + ((res && res.error) || "не удалось"), "err");
+    toast(t("err.import_short") +
+            ((res && res.error) || t("msg.cant")), "err");
   }
 }
 
@@ -782,7 +795,7 @@ async function importPresetBundle() {
   try {
     await finishPresetImport(await api().import_preset(text));
   } catch (e) {
-    toast("Ошибка импорта: " + e, "err");
+    toast(t("err.import_error") + e, "err");
   }
 }
 
@@ -798,7 +811,7 @@ async function importPresetFile() {
     try {
       await finishPresetImport(await api().import_preset(await file.text()));
     } catch (e) {
-      toast("Ошибка чтения файла: " + e, "err");
+      toast(t("err.import_file") + e, "err");
     }
   };
   input.click();
@@ -1279,12 +1292,13 @@ function renderPresets(presets) {
     const strat = p.off ? "" :
       `<span class="strat${p.overridden ? " custom" : ""}">` +
       `${escapeHtml(p.strategy_label || labelOf(p.strategy))}` +
-      `${p.overridden ? " · изменена" : ""}</span>`;
+      `${p.overridden ? t("ui.preset.changed_mark") : ""}</span>`;
     const acts = `<span class="preset-acts">` +
-      `<span class="preset-act" data-act="edit">изменить</span>` +
-      `<span class="preset-act" data-act="dup">копия</span>` +
-      (p.custom ? `<span class="preset-act" data-act="del">удалить</span>`
-                : ``) +
+      `<span class="preset-act" data-act="edit">${t("ui.act.edit")}</span>` +
+      `<span class="preset-act" data-act="dup">${t("ui.act.dup")}</span>` +
+      (p.custom
+        ? `<span class="preset-act" data-act="del">${t("ui.act.del")}</span>`
+        : ``) +
       `</span>`;
     b.innerHTML = `<span class="name">${escapeHtml(p.title)}<span class="mark"></span></span>
                    ${strat}
@@ -1330,21 +1344,22 @@ async function presetAction(act, p) {
     try {
       const res = await api().preset_duplicate(p.key);
       if (res && res.ok) {
-        toast(`Копия «${p.title}» создана`, "ok");
+        toast(t("msg.preset.duplicated", { title: p.title }), "ok");
         await refreshPresets();
       } else {
-        toast("Копия: " + ((res && res.error) || "не удалось"), "err");
+        toast(t("err.copy_prefix") +
+                ((res && res.error) || t("msg.cant")), "err");
       }
     } catch (e) {
-      toast("Ошибка копии: " + e, "err");
+      toast(t("err.copy_error") + e, "err");
     } finally {
       setBusy(false, "готов");
     }
     return;
   }
   if (act === "del") {
-    const ok = await confirmBox("Удалить пресет",
-      `«${p.title}» будет удалён из списка.\n\nУдалить?`);
+    const ok = await confirmBox(t("msg.preset.delete_title"),
+      t("msg.preset.delete_confirm", { title: p.title }));
     if (!ok) return;
     setBusy(true, "удаляю пресет…");
     try {
@@ -1353,10 +1368,11 @@ async function presetAction(act, p) {
         toast("Пресет удалён", "ok");
         await refreshPresets();
       } else {
-        toast("Удаление: " + ((res && res.error) || "не удалось"), "err");
+        toast(t("err.delete_prefix") +
+                ((res && res.error) || t("msg.cant")), "err");
       }
     } catch (e) {
-      toast("Ошибка удаления: " + e, "err");
+      toast(t("err.delete_error") + e, "err");
     } finally {
       setBusy(false, "готов");
     }
@@ -1368,7 +1384,8 @@ async function openPresetEditor(p) {
   // ядро создаст пользовательскую копию (builtin не изменяются)
   S.editingPreset = p.custom ? p.key : "";
   $("#pe-heading").textContent = p.custom
-    ? `Изменить «${p.title}»` : `Новый пресет из «${p.title}»`;
+    ? t("ui.editor.title_edit", { title: p.title })
+    : t("ui.editor.title_new", { title: p.title });
   $("#pe-title").value = p.title;
   $("#pe-game").value = p.game_filter || "";
   $("#pe-ipset").value = p.ipset || "";
@@ -1427,17 +1444,17 @@ async function savePresetEditor() {
   try {
     const res = await api().preset_save(data);
     if (!res || !res.ok) {
-      errBox.textContent = (res && res.error) || "не удалось сохранить";
+      errBox.textContent = (res && res.error) || t("msg.preset.save_failed");
       errBox.classList.remove("hidden");
       return;
     }
     toast(res.copied
-      ? `Создан пользовательский пресет «${data.title}»`
-      : `Пресет «${data.title}» сохранён`, "ok");
+      ? t("msg.preset.created_copy", { title: data.title })
+      : t("msg.preset.saved", { title: data.title }), "ok");
     closePresetEditor();
     await refreshPresets();
   } catch (e) {
-    errBox.textContent = "Ошибка: " + e;
+    errBox.textContent = t("err.error_prefix") + e;
     errBox.classList.remove("hidden");
   } finally {
     setBusy(false, "готов");
@@ -1449,26 +1466,32 @@ async function applyPreset(p, confirmed = false) {
   // один вопрос на операцию: createService уже спросил - второй раз не спрашиваем
   if (!confirmed) {
     const what = p.off
-      ? "Служба zapret будет удалена, winws остановлен."
-      : `Стратегия: ${p.strategy_label || p.strategy}` +
+      ? t("msg.preset.off_confirm")
+      : t("msg.preset.strat_line", { strategy: p.strategy_label || p.strategy }) +
         `${p.game_filter ? `, Game Filter: ${p.game_filter}` : ""}` +
         `${p.ipset ? `, IPSet: ${p.ipset}` : ""}` +
-        `${p.exclude_domains && p.exclude_domains.length ? ", исключения: " + p.exclude_domains.join(", ") : ""}` +
-        `${p.exclude_ips && p.exclude_ips.length ? ", IP-исключения: " + p.exclude_ips.join(", ") : ""}`;
-    const ok = await confirmBox(`Пресет «${p.title}»`, what + "\n\nПродолжить?");
+        (p.exclude_domains && p.exclude_domains.length
+          ? t("msg.preset.exclusions", { list: p.exclude_domains.join(", ") })
+          : "") +
+        (p.exclude_ips && p.exclude_ips.length
+          ? t("msg.preset.ip_exclusions", { list: p.exclude_ips.join(", ") })
+          : "");
+    const ok = await confirmBox(t("msg.preset.confirm_title", { title: p.title }),
+                                what + t("msg.preset.confirm_go"));
     if (!ok) return;
   }
 
-  setBusy(true, `применяю пресет «${p.title}»…`);
+  setBusy(true, t("msg.preset.applying", { title: p.title }));
   try {
     const res = await api().apply_preset(p.key);
     if (res && res.ok) {
-      toast(`Пресет «${p.title}» применён`, "ok");
+      toast(t("msg.preset.applied", { title: p.title }), "ok");
     } else {
-      toast("Ошибка: " + ((res && res.error) || "неизвестно"), "err");
+      toast(t("err.error_prefix") +
+              ((res && res.error) || t("msg.unknown")), "err");
     }
   } catch (e) {
-    toast("Ошибка: " + e, "err");
+    toast(t("err.error_prefix") + e, "err");
   } finally {
     setBusy(false, "готов");
     await refreshState();
@@ -2039,6 +2062,7 @@ async function init() {
     const hello = await api().hello();
     // язык - до первой отрисовки: статический текст окна переводится прогоном
     const lang = (hello && hello.lang) || "ru";
+    I18N.lang = lang;
     applyStaticLang(lang);
     $("#lang-select").value = lang;
     renderVersion(await api().version());
