@@ -45,3 +45,9 @@ jobs:
         run: python -m pyflakes core ui tools i18n.py main.py version.py
       - name: Линт workflows (.github/workflows)
         run: python tools/check_workflows.py
+      # Этап F1: сломанная сборка должна ловиться на push, а не в момент
+      # релиза. Smoke берёт dist/Diaspas.exe (как и локальный debug.bat J).
+      - name: Сборка exe (PyInstaller)
+        run: python -m PyInstaller diaspas.spec --noconfirm
+      - name: Smoke exe (окно и трей)
+        run: python tools/smoke_exe.py
