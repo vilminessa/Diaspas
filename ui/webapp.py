@@ -406,10 +406,16 @@ class App:
         # переменных и файла режима нет - отдаём null, окно прячет селектор.
         ws = ({"mode": youtube_ws.mode(root), "modes": list(youtube_ws.MODES)}
               if youtube_ws.supported(root) else None)
+        info = installs.detect_layout(root)
+        items = presets_mod.available_strategies(root)
         return {
             "ok": True,
-            "layout": installs.detect_layout(root)["layout"] or "",
-            "items": presets_mod.available_strategies(root),
+            "layout": info["layout"] or "",
+            "items": items,
+            # bat из другого релиза (winws.exe против winws2.exe в папке):
+            # окно подписывает пункт в селекторе, а не падает при применении
+            "mismatched": [n for n in items
+                           if not strategies_mod.applies(root, n, info=info)],
             "active_preset": marker,
             "target_preset": target,
             # текущая стратегия активного пресета - что селектор подсветит

@@ -5,6 +5,7 @@
 службы, отличимую от 1.x и при этом собранную как service.bat 2.0.0.
 """
 
+import re
 import sys
 from pathlib import Path
 
@@ -12,7 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from core import batparser, installs, youtube_ws  # noqa: E402
+from core import batparser, installs, strategies, youtube_ws  # noqa: E402
 from core.batparser import BatParseError  # noqa: E402
 
 # Раскладка релиза 2.0.0: пустые строки внутри аргументов (их пропускает
@@ -150,3 +151,54 @@ def test_integrity_keeps_v1_name(tmp_path):
     missing = installs.integrity(tmp_path)
     assert "BIN/winws.exe" in missing
     assert "BIN/winws2.exe" not in missing
+
+
+# -- применимость к версии бинаря --------------------------------------------
+
+def test_describe_marks_foreign_release_strategy(tmp_path):
+    """Bat из 1.x в установке 2.0.0 разбирается, но applies=False.
+
+    Имя бинаря в тексте есть, поэтому парсер молча выдаёт строку - вот
+    только запускать её не на том бинаре нельзя. Окно подписывает такой
+    пункт в селекторе, а не узнаёт об ошибке при применении.
+    """
+    make_v2(tmp_path)                       # bin\\winws2.exe + general (X).bat
+    foreign = tmp_path / "general (OLD).bat"
+    foreign.write_text('start "s" /min "%BIN%winws.exe" --wf-tcp=80\r\n',
+                       encoding="utf-8")
+
+    native = strategies.describe(tmp_path, "general (X).bat")
+    assert native["ok"] and native["applies"] is True
+    assert native["exe"] == "winws2.exe"
+
+    old = strategies.describe(tmp_path, "general (OLD).bat")
+    assert old["ok"], "чужой bat разбирается - применимость отдельно"
+    assert old["applies"] is False
+    assert old["exe"] == "winws.exe"
+
+
+def test_applies_true_without_binary_to_compare(tmp_path):
+    """Бинарь съел антивирус: не из чего считать - не запрещаем."""
+    make_v2(tmp_path)
+    (tmp_path / "bin" / "winws2.exe").unlink()
+    assert strategies.applies(tmp_path, "general (X).bat") is True
+
+
+def test_embedded_ps_sees_both_process_names():
+    """Встроенные PS-скрипты ждут/гасят и winws (1.x), и winws2 (2.0.0+).
+
+    Регрессия: на 2.0.0 перебор не видел поднявшийся процесс, а
+    остановка службы не убивала winws2 - обход оставался висеть.
+    """
+    core_dir = Path(__file__).resolve().parents[1] / "core"
+    call = re.compile(r'Get-Process\s+-Name\s+((?:"[^"]*"\s*,?\s*)+)')
+    found: dict[str, list[list[str]]] = {}
+    for path in sorted(core_dir.glob("*.py")):
+        for m in call.finditer(path.read_text(encoding="utf-8")):
+            names = re.findall(r'"([^"]*)"', m.group(1))
+            if "winws" in names:
+                found.setdefault(path.name, []).append(names)
+    assert set(found) >= {"service.py", "autoselect.py"}, found
+    for fname, calls in found.items():
+        for names in calls:
+            assert "winws2" in names, f"{fname}: {names} - winws2 не виден"

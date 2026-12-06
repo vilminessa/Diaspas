@@ -316,6 +316,38 @@ def features(flags: list[tuple[str, str]]) -> dict:
     }
 
 
+def _referenced_exe(text: str) -> str:
+    """Бинарь, который зовёт текст стратегии: winws2.exe / winws.exe / ""."""
+    return next((exe for exe in installs._EXE_NAMES if exe in text), "")
+
+
+def applies(root: Path | str, name: str, *,
+            info: dict | None = None, text: str | None = None) -> bool:
+    """Стратегия применима к этой установке (та ли версия бинаря).
+
+    1.x зовёт winws.exe, 2.0.0+ (zapret2) - winws2.exe: чужой .bat
+    разбирается (имя бинаря в тексте есть), но на чужом бинаре не
+    запустится - например, файл, скопированный из другого релиза.
+    Такой стратегии в селекторе ставится подпись «не для этой версии»,
+    а не ошибка при применении. winws-layout (bol-van) имя бинаря в
+    файлы не пишет - там применимость всегда True; нет из чего считать
+    (бинарь съел антивирус) - тоже True: это дело installs.integrity.
+    """
+    root = Path(root)
+    info = info if info is not None else installs.detect_layout(root)
+    if info["layout"] == installs.LAYOUT_WINWS:
+        return True
+    if text is None:
+        try:
+            text = (root / name).read_text(encoding="utf-8",
+                                           errors="replace")
+        except OSError:
+            return False
+    ref = _referenced_exe(text)
+    installed = Path(info["winws"]).name if info.get("winws") else ""
+    return not ref or not installed or ref == installed
+
+
 def describe(root: Path | str, name: str, *,
              game_filter_tcp: str = "1024-65535",
              game_filter_udp: str = "1024-65535") -> dict:
@@ -346,11 +378,17 @@ def describe(root: Path | str, name: str, *,
 
     data = target.read_bytes()
     flags = split_flags(args)
+    text = data.decode("utf-8", errors="replace")
     return {"ok": True, "file": name, "label": paths.strategy_label(name),
             "layout": layout, "args": args.strip(), "flags": flags,
             "features": features(flags),
             "headline": [f"{n}{f'={v}' if v else ''}" for n, v in flags
                          if n in _HEADLINE],
+            # версия бинаря: bat из другого релиза разбирается, но не
+            # применим - окно подписывает такой пункт в селекторе
+            "exe": "" if layout == installs.LAYOUT_WINWS
+                   else _referenced_exe(text),
+            "applies": applies(root, name, info=info, text=text),
             "size": len(data),
             "sha256": hashlib.sha256(data).hexdigest()[:12]}
 

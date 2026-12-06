@@ -65,6 +65,22 @@ def test_strategies_expose_ws_on_v2(app, tmp_path):
     assert ws["modes"] == list(youtube_ws.MODES)
 
 
+def test_strategies_marks_foreign_release(app, tmp_path):
+    """Bat из 1.x в установке 2.0.0 попадает в mismatched для подписи.
+
+    Окно подписывает пункт «не для этой версии» в селекторе; список
+    items при этом не меняется - файл в установке есть.
+    """
+    root = make_install(tmp_path / "zap", v2=True)
+    (root / "general (OLD).bat").write_text(
+        'start "s" /min "%BIN%winws.exe" --wf-tcp=80\r\n', encoding="utf-8")
+    app.set_install(root, "settings")
+    res = app.strategies()
+    assert res["ok"] is True
+    assert "general (ALT11).bat" in res["items"]
+    assert res["mismatched"] == ["general (OLD).bat"]
+
+
 def test_set_ws_writes_file_and_reapplies(app, tmp_path, monkeypatch):
     root = make_install(tmp_path / "zap")
     app.set_install(root, "settings")

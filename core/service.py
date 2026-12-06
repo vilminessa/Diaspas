@@ -93,7 +93,8 @@ function Get-State {
         $r = Get-ItemProperty "HKLM:\System\CurrentControlSet\Services\zapret" -ErrorAction Stop
         $label = "$($r.'zapret-discord-youtube')"
     } catch { }
-    $proc = Get-Process -Name "winws" -ErrorAction SilentlyContinue | Select-Object -First 1
+    # winws (1.x) или winws2 (zapret 2.0.0+): PID на 2.0.0 терялся бы
+    $proc = Get-Process -Name "winws","winws2" -ErrorAction SilentlyContinue | Select-Object -First 1
     $bin = ""
     try {
         $q = Get-CimInstance Win32_Service -Filter "Name='zapret'" -ErrorAction Stop
@@ -146,22 +147,23 @@ try {
             Finish ([PSCustomObject]@{ ok = $true; action = "start"; state = (Get-State) })
         }
         "stop" {
-            # Службу гасим через SCM (иначе состояние "прервана"), процесс - силой.
+            # Службу гасим через SCM (иначе состояние "прервана"), процесс
+            # (winws в 1.x, winws2 в 2.0.0+) - силой.
             & sc.exe stop zapret 2>&1 | Out-Null
             $wait = [Diagnostics.Stopwatch]::StartNew()
             while ($wait.ElapsedMilliseconds -lt 8000) {
-                $p = Get-Process -Name "winws" -ErrorAction SilentlyContinue
+                $p = Get-Process -Name "winws","winws2" -ErrorAction SilentlyContinue
                 if (-not $p) { break }
                 Start-Sleep -Milliseconds 400
             }
-            Get-Process -Name "winws" -ErrorAction SilentlyContinue | Stop-Process -Force
+            Get-Process -Name "winws","winws2" -ErrorAction SilentlyContinue | Stop-Process -Force
             Start-Sleep -Milliseconds 700
             Finish ([PSCustomObject]@{ ok = $true; action = "stop"; state = (Get-State) })
         }
         "remove" {
             & sc.exe stop zapret 2>&1 | Out-Null
             Start-Sleep -Milliseconds 800
-            Get-Process -Name "winws" -ErrorAction SilentlyContinue | Stop-Process -Force
+            Get-Process -Name "winws","winws2" -ErrorAction SilentlyContinue | Stop-Process -Force
             & sc.exe delete zapret 2>&1 | Out-Null
             Finish ([PSCustomObject]@{ ok = $true; action = "remove"; state = (Get-State) })
         }

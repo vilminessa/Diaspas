@@ -499,10 +499,13 @@ function renderStrategies(st) {
     $("#strategy-current").textContent = "";
     return;
   }
+  const mismatched = new Set(st.mismatched || []);
   st.items.forEach((name) => {
     const opt = document.createElement("option");
     opt.value = name;
-    opt.textContent = labelOf(name);
+    // bat из чужого релиза: подпись вместо неожиданной ошибки при применении
+    opt.textContent = labelOf(name) +
+      (mismatched.has(name) ? " — не для этой версии" : "");
     sel.appendChild(opt);
   });
   // подсвечиваем ФАКТИЧЕСКУЮ стратегию службы, а не обещание пресета:
@@ -625,6 +628,9 @@ function strategyDetailText(res) {
   const d = res.detail || {};
   const parts = [];
   if (!d.ok) return "не разбирается: " + (d.error || "ошибка");
+  if (d.applies === false) {
+    parts.push(`не для этой версии: файл зовёт ${d.exe}`);
+  }
   if (d.headline && d.headline.length) parts.push(d.headline.join(" "));
   const diff = res.diff || {};
   if (diff.unknown_baseline) {

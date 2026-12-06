@@ -92,7 +92,8 @@ function Test-Cancel { return (Test-Path $CancelPath) }
 $env:NO_UPDATE_CHECK = "1"
 
 function Stop-Winws {
-    Get-Process -Name "winws" -ErrorAction SilentlyContinue | Stop-Process -Force
+    # оба бинаря: 1.x - winws.exe, zapret 2.0.0+ - winws2.exe
+    Get-Process -Name "winws","winws2" -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep -Milliseconds 500
 }
 
@@ -163,10 +164,10 @@ try {
         Start-Process -FilePath "cmd.exe" -ArgumentList "/c `"$bat`"" -WorkingDirectory $Root -WindowStyle Hidden | Out-Null
         $up = $false
         for ($i = 0; $i -lt 30 -and -not $up; $i++) {
-            if (Get-Process -Name "winws" -ErrorAction SilentlyContinue) { $up = $true } else { Start-Sleep -Milliseconds 300 }
+            if (Get-Process -Name "winws","winws2" -ErrorAction SilentlyContinue) { $up = $true } else { Start-Sleep -Milliseconds 300 }
         }
         if ($up) {
-            Get-Process -Name "winws" -ErrorAction SilentlyContinue | ForEach-Object {
+            Get-Process -Name "winws","winws2" -ErrorAction SilentlyContinue | ForEach-Object {
                 if ($_.MainWindowHandle -ne 0) {
                     Add-Type -Namespace Diasp -Name Win -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);' -ErrorAction SilentlyContinue
                     [Diasp.Win]::ShowWindow($_.MainWindowHandle, 0) | Out-Null
