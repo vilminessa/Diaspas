@@ -236,6 +236,72 @@ def test_summarize_empty_result():
     assert autoselect.summarize({}, None) == []
 
 
+# -- ранжирование перебора (Этап A) -------------------------------------------
+
+def _ms_row(name, count, ms, state="partial"):
+    targets = [{"group": "g", "name": str(i), "ok": True, "ms": ms, "why": ""}
+               for i in range(count)]
+    return {"name": name, "state": state, "count": count,
+            "total": max(count, 1), "targets": targets}
+
+
+def test_pick_best_counts_then_ms_then_name():
+    # ответившие цели важнее отклика: partial не должен проигрывать «ничего»
+    res = {"results": [_ms_row("slow", 3, 900), _ms_row("dead", 0, 0, "none")]}
+    assert autoselect.pick_best(res) == "slow"
+    # равный счёт -> быстрее средний отклик
+    res = {"results": [_ms_row("fast", 4, 20), _ms_row("lame", 4, 500)]}
+    assert autoselect.pick_best(res) == "fast"
+    # полный tie -> детерминизм по имени
+    res = {"results": [_ms_row("b", 4, 50), _ms_row("a", 4, 50)]}
+    assert autoselect.pick_best(res) == "a"
+    # никто не ответил -> рекомендации нет
+    res = {"results": [_ms_row("x", 0, 0, "none"), _ms_row("y", 0, 0, "none")]}
+    assert autoselect.pick_best(res) is None
+    # пустой результат честно отдаёт best помощника (или None)
+    assert autoselect.pick_best({"best": "general (ALT11).bat"}) == \
+        "general (ALT11).bat"
+    assert autoselect.pick_best({}) is None
+
+
+def test_failed_names_takes_not_full_rows():
+    res = {"results": [
+        {"name": "a.bat", "state": "full"},
+        {"name": "b.bat", "state": "partial"},
+        {"name": "c.bat", "state": "none"},
+        {"state": "full"},          # без имени - не стратегия
+        "junk",
+    ]}
+    assert autoselect.failed_names(res) == ["b.bat", "c.bat"]
+    assert autoselect.failed_names({}) == []
+    assert autoselect.failed_names(
+        {"results": [{"name": "a.bat", "state": "full"}]}) == []
+
+
+@pytest.fixture()
+def isolated(tmp_path, monkeypatch):
+    """strategy-cache.json живёт во временной папке, а не в профиле."""
+    from core import paths
+    monkeypatch.setattr(paths, "app_dir", lambda: tmp_path)
+    return tmp_path
+
+
+def test_best_cache_ttl_and_age(isolated, monkeypatch):
+    """TTL: устаревший подбор не выдаётся за свежий (UI помечает stale)."""
+    root = "C:/z/zapret-discord-youtube-2.0.0"
+    autoselect.save_best(root, "general (ALT7).bat")
+    assert autoselect.load_best(root) == "general (ALT7).bat"
+    age = autoselect.best_age(root)
+    assert age is not None and 0 <= age < 5
+    # в пределах TTL кэш отдаётся с возрастом
+    assert autoselect.load_best(root, max_age=3600) == "general (ALT7).bat"
+    # «подбор был давно»: время ушло вперёд - load_best молча None
+    real = autoselect.time.time
+    monkeypatch.setattr(autoselect.time, "time", lambda: real() + 9999)
+    assert autoselect.load_best(root, max_age=3600) is None
+    assert autoselect.best_age(root) >= 9999
+
+
 # -- состояние службы --------------------------------------------------------
 
 class FakeRegKey:

@@ -108,6 +108,7 @@
         <button id="btn-save-strategy" class="btn hidden">Запомнить</button>
         <button id="btn-try-strategy" class="btn hidden">Попробовать без применения</button>
         <span class="mono muted" id="strategy-current"></span>
+        <span class="note muted" id="strategy-best"></span>
         <span class="mono muted" id="strategy-layout"></span>
       </div>
 
@@ -142,6 +143,7 @@
         проверяет все цели и предлагает лучшую.</p>
       <div class="btn-row">
         <button id="btn-select" class="btn primary">Перебрать стратегии</button>
+        <button id="btn-select-failed" class="btn" disabled>Перебрать проваленные</button>
         <button id="btn-select-cancel" class="btn danger" disabled>Прервать</button>
         <button id="btn-take-best" class="btn hidden">★ Взять лучшую</button>
         <span id="select-progress" class="mono muted"></span>
@@ -149,9 +151,9 @@
       <div class="progress"><div id="select-bar" class="progress-fill" style="width:0%"></div></div>
       <div class="table-wrap">
         <table class="table" id="select-table">
-          <thead><tr><th>Стратегия</th><th>Состояние</th><th>Счёт</th>
+          <thead><tr><th>Стратегия</th><th>Состояние</th><th>Счёт</th><th>мс</th>
             <th>discord</th><th>youtube</th><th>ea</th><th>ubisoft</th></tr></thead>
-          <tbody><tr><td colspan="7" class="muted">нет данных</td></tr></tbody>
+          <tbody><tr><td colspan="8" class="muted">нет данных</td></tr></tbody>
         </table>
       </div>
       <div id="select-best" class="note hidden"></div>

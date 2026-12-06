@@ -517,6 +517,15 @@ function renderStrategies(st) {
   $("#strategy-layout").textContent = layout;
   $("#strategy-current").textContent = st.current_strategy
     ? `сейчас: ${labelOf(st.current_strategy)}` : "";
+  const bestBox = $("#strategy-best");
+  if (st.best) {
+    const ago = fmtAge(st.best_age);
+    bestBox.textContent = st.best_stale
+      ? `последний подбор: ${labelOf(st.best)} · ${ago} назад — устарел, стоит перебрать`
+      : `последний подбор: ${labelOf(st.best)} · ${ago} назад`;
+  } else {
+    bestBox.textContent = "";
+  }
   updateStrategyButtons();
 }
 
@@ -642,8 +651,12 @@ function strategyDetailText(res) {
     if (diff.removed && diff.removed.length) parts.push("- " + diff.removed.join(" "));
     if (diff.changed && diff.changed.length) parts.push("~ " + diff.changed.join("  "));
   }
-  if (res.best && res.best !== d.file) {
-    parts.push(`подобранная перебором: ${labelOf(res.best)}`);
+  if (res.best) {
+    const ago = fmtAge(res.best_age);
+    parts.push(res.best_stale
+      ? `последний подбор устарел (${ago} назад): ` +
+        `${labelOf(res.best)} — стоит перебрать`
+      : `подобранная перебором: ${labelOf(res.best)} (${ago} назад)`);
   }
   parts.push(`${d.size} байт, ${d.features.count} флагов`);
   return parts.join("\n");
@@ -1421,9 +1434,39 @@ function renderSelectProgress(p) {
     (p.best ? ` · лучшая ${labelOf(p.best)}` : "");
   $("#select-progress").textContent = text;
   $("#select-bar").style.width = total ? `${done * 100 / total}%` : "0%";
-  const rows = (p.results || []).map(rowHtml).join("");
-  if (rows) $("#select-table tbody").innerHTML = rows;
+  renderSelectRows(p.results, p.best);
   if (S.busy) $("#statusbar-text").textContent = text;
+}
+
+/* Средний отклик по целим целям строки - как avg_ms в core/autoselect. */
+function rowMs(r) {
+  const vals = (r.targets || []).filter((t) => t.ok)
+    .map((t) => Number(t.ms) || 0);
+  return vals.length
+    ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10
+    : 0;
+}
+
+/* Таблица сортируется как pick_best в ядре: больше ответивших целей,
+   затем быстрее средний отклик, затем имя - «первая подошедшая» не должна
+   выглядеть рекомендацией. */
+function sortSelectRows(rows) {
+  return rows.slice().sort((a, b) => {
+    const ca = Number(a.count) || 0, cb = Number(b.count) || 0;
+    if (ca !== cb) return cb - ca;
+    const ma = rowMs(a) || 1e9, mb = rowMs(b) || 1e9;
+    if (ma !== mb) return ma - mb;
+    if (String(a.name) < String(b.name)) return -1;
+    return String(a.name) > String(b.name) ? 1 : 0;
+  });
+}
+
+/* Общий рендер таблицы перебора: сортировка + подсветка лучшей строки. */
+function renderSelectRows(list, bestName) {
+  const rows = sortSelectRows(list || []);
+  rows.forEach((r) => { r.best = !!bestName && r.name === bestName; });
+  const html = rows.map(rowHtml).join("");
+  if (html) $("#select-table tbody").innerHTML = html;
 }
 
 function rowHtml(r) {
@@ -1438,28 +1481,33 @@ function rowHtml(r) {
     <td class="mono">${escapeHtml(labelOf(r.name))}</td>
     <td class="${stateCls}">${escapeHtml(r.state || "")}</td>
     <td class="mono">${r.count}/${r.total}</td>
+    <td class="mono">${rowMs(r) || "—"}</td>
     <td>${cell(targets.discord)}</td><td>${cell(targets.youtube)}</td>
     <td>${cell(targets.ea)}</td><td>${cell(targets.ubisoft)}</td></tr>`;
 }
 
-async function runSelect() {
+async function runSelect(failedOnly) {
   if (S.busy) return;
-  const ok = await confirmBox("Перебор стратегий",
-    "Служба zapret будет пересоздаваться для каждой стратегии; Discord и YouTube " +
-    "могут кратковременно прерываться. Продолжить?");
+  const title = failedOnly ? "Повтор перебора" : "Перебор стратегий";
+  const msg = failedOnly
+    ? "Будут перебраны только стратегии без полного обхода; служба снова будет " +
+      "пересоздаваться для каждой. Продолжить?"
+    : "Служба zapret будет пересоздаваться для каждой стратегии; Discord и YouTube " +
+      "могут кратковременно прерываться. Продолжить?";
+  const ok = await confirmBox(title, msg);
   if (!ok) return;
 
   setBusy(true, "перебор стратегий…");
   $("#btn-select-cancel").disabled = false;
+  $("#btn-select-failed").disabled = true;
   $("#select-best").classList.add("hidden");
-  S.lastSelect = null;
   try {
-    const res = await api().select_run();
+    const res = failedOnly ? await api().select_run(null, true)
+      : await api().select_run();
     if (!res || !res.ok) {
       toast("Перебор: " + ((res && res.error) || "не удалось запустить"), "err");
     } else {
-      $("#select-table tbody").innerHTML =
-        (res.results || []).map(rowHtml).join("");
+      renderSelectRows(res.results, res.best);
       $("#select-bar").style.width = "100%";
       const best = res.best ? labelOf(res.best) : "не подобрана";
       $("#select-best").classList.remove("hidden");
@@ -1473,6 +1521,9 @@ async function runSelect() {
       }
       toast(`Лучшая стратегия: ${best}`, "ok");
       S.lastSelect = res;
+      // повтор имеет смысл только при проваленных строках
+      const failed = (res.results || []).filter((r) => r.state !== "full");
+      $("#btn-select-failed").disabled = failed.length === 0;
     }
   } catch (e) {
     toast("Ошибка перебора: " + e, "err");
@@ -1491,6 +1542,15 @@ function labelOf(file) {
   const m = name.match(/^general\s*\(([^)]+)\)/i);
   if (m) return m[1];
   return name.replace(/\.(bat|cmd)$/i, "") || "general";
+}
+
+/* Возраст подбора человеческим языком - для пометки «подобран давно». */
+function fmtAge(sec) {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  if (s < 90) return `${s} с`;
+  if (s < 5400) return `${Math.round(s / 60)} мин`;
+  if (s < 129600) return `${Math.round(s / 3600)} ч`;
+  return `${Math.round(s / 86400)} дн`;
 }
 
 /* ── журнал ──────────────────────────────────────────────────── */
@@ -1615,7 +1675,8 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#btn-pg-add").onclick = addProbeTarget;
   $("#btn-pg-remove").onclick = removeProbeGroup;
   $("#btn-ab").onclick = runAb;
-  $("#btn-select").onclick = runSelect;
+  $("#btn-select").onclick = () => runSelect(false);
+  $("#btn-select-failed").onclick = () => runSelect(true);
   $("#btn-select-cancel").onclick = () => api().select_cancel();
   $("#btn-take-best").onclick = takeBestStrategy;
   // стратегии: выбор, применение и запоминание без перезапуска службы

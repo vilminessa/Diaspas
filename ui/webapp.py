@@ -406,6 +406,10 @@ class App:
         # переменных и файла режима нет - отдаём null, окно прячет селектор.
         ws = ({"mode": youtube_ws.mode(root), "modes": list(youtube_ws.MODES)}
               if youtube_ws.supported(root) else None)
+        # кэш подбора: «подобран давно» показываем подсказкой, а не свежим
+        # результатом (та же логика, что в strategy_detail)
+        best = autoselect.load_best(str(root)) or ""
+        age = autoselect.best_age(str(root))
         info = installs.detect_layout(root)
         items = presets_mod.available_strategies(root)
         return {
@@ -424,6 +428,9 @@ class App:
             # уже выбранном пункте и «текущее» выглядит врём
             "current_strategy": current or preset_strategy,
             "youtube_ws": ws,
+            "best": best,
+            "best_age": int(age) if age is not None else None,
+            "best_stale": bool(best and (age or 0) > 3 * 3600),
         }
 
     def set_preset_strategy(self, key: str, strategy: str) -> dict:
