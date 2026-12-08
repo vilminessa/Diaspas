@@ -286,13 +286,17 @@ API-раундтрип и честные ошибки без папки уста
     `runSelfUpdate`, `renderVersion`, CTA-подписи `renderState`) —
     целиком; попутно исправлен скрытый ReferenceError в
     `removeProbeGroup` (`report` не была объявлена — теперь `S.probes`);
-    в каталоге итого **441 ключ**, из `app.js` через `t()` — **229**;
-  Остаток (инвентарь `docs/appjs_ru_inventory.json` обновлён:
-  134 строки / 111 уникальных / 23 функции): Telegram → init/тосты/
-  state/render → прочее. Оставшиеся литералы таблиц (`AUTO_REASON`,
-  `WS_LABELS`) намеренно русские: они переводятся через `tx()` в момент
-  вывода, потому что таблица вычисляется при загрузке (язык в этот
-  момент ещё дефолтный);
+  - **партия4** (Telegram, трей, состояние/CTA, инициализация, прочее:
+    `renderTg`/`tgRefresh`/`tgCall` и все обработчики Telegram,
+    `renderTray`/`setTray`/`hideWindow`, `exportCurrentPreset`,
+    `importPresetBundle`, `cancelOperation`, `createService`/
+    `restoreAfterRestart`, `warmupPrivileges`, `refreshStrategies`/
+    `refreshPresets`, редактор пресета, `init`) — целиком;
+    `AUTO_REASON` и `WS_LABELS` переведены на ключи каталога (t() в
+    момент вывода).
+  **Волна 2 закрыта**: инвентарь `docs/appjs_ru_inventory.json` пуст
+  (0 строк), в каталоге **530 ключей**, из `app.js` через `t()` —
+  **324** вызова, `tx()` остаётся страховкой в точках вывода;
 - волна 3 — литералы `ui/webapp.py` (241, включая строки журнала) → `tr(...)`.
 
 Готовность волны1: статическое окно полностью переключается на EN,

@@ -81,7 +81,7 @@ async function rerenderAll() {
   }
   if (S.releaseRepos) safe(() => renderReleaseTable(currentRepo()));
   if (!S.busy) {
-    safe(() => { $("#statusbar-text").textContent = tx("готов"); });
+    safe(() => { $("#statusbar-text").textContent = t("msg.ready"); });
   }
   for (const fn of [refreshStrategies, refreshVersions, refreshHistory,
                     refreshUserGroups]) {
@@ -228,10 +228,9 @@ function setBusy(busy, label) {
 async function cancelOperation() {
   try {
     const res = await api().cancel_operation();
-    toast(res && res.ok ? "отмена запрошена — дождитесь точки остановки"
-                        : "сейчас нет операции, которую можно отменить", "");
+    toast(res && res.ok ? t("msg.cancel.asked") : t("msg.cancel.nothing"), "");
   } catch (e) {
-    toast("Ошибка отмены: " + e, "err");
+    toast(t("err.cancel_error") + e, "err");
   }
 }
 
@@ -253,37 +252,40 @@ function renderState(st) {
   // и после успешного скачивания экран выглядел сломанным.
   let cls, headline, sub;
   if (run) {
-    cls = "ok"; headline = "Обход работает";
+    cls = "ok"; headline = t("ui.state.working");
     sub = st.zapret_dir || "";
   } else if (st.installed) {
-    cls = "warn"; headline = "Служба остановлена";
+    cls = "warn"; headline = t("ui.state.stopped");
     sub = st.zapret_dir || "";
   } else if (st.dir_ok) {
-    cls = "warn"; headline = "Служба не установлена";
+    cls = "warn"; headline = t("ui.state.no_service");
     const src = st.dir_source === "settings"
-      ? "Папка релиза" : "Папка из автопоиска (старая установка)";
-    sub = `${src}: ${st.zapret_dir} — пресет ещё не применён`;
+      ? t("ui.state.dir_from_settings")
+      : t("ui.state.dir_from_autodetect");
+    sub = `${src}: ${st.zapret_dir}${t("ui.state.preset_not_applied")}`;
   } else {
-    cls = "unknown"; headline = "Папка zapret не найдена";
-    sub = "Скачай последний релиз или укажи папку вручную";
+    cls = "unknown"; headline = t("ui.state.no_dir");
+    sub = t("ui.state.download_hint");
   }
 
   const pill = $("#top-status");
   pill.className = `status-pill status-${cls}`;
   pill.querySelector(".status-text").textContent =
-    run ? "работает" : (st.installed ? "остановлена" : "нет службы");
+    run ? t("ui.state.pill_running")
+        : (st.installed ? t("ui.state.pill_stopped") : t("ui.state.pill_none"));
 
   $("#state-dot").className = `big-dot ${cls}`;
   $("#state-headline").textContent = headline;
   $("#state-sub").textContent = sub;
 
   $("#v-service").textContent = st.installed
-    ? (run ? "работает" : "остановлена") : "не установлена";
+    ? (run ? t("ui.state.pill_running") : t("ui.state.pill_stopped"))
+    : t("ui.state.not_installed");
   $("#v-strategy").textContent = (st.strategy_label || st.strategy || "—")
-    + (st.strategy_mode === "auto" ? " · авто" : "");
-  $("#v-preset").textContent = st.preset_title || "не распознан";
+    + (st.strategy_mode === "auto" ? t("ui.state.auto_mark") : "");
+  $("#v-preset").textContent = st.preset_title || t("ui.state.preset_unknown");
   $("#v-pid").textContent = st.pid ? String(st.pid) : "—";
-  $("#zapret-path").textContent = st.zapret_dir || "папка не найдена";
+  $("#zapret-path").textContent = st.zapret_dir || t("ui.state.no_dir_short");
   $("#zapret-path").title = st.zapret_dir || "";
 
   renderStrategy(st);
@@ -346,13 +348,15 @@ function renderState(st) {
 }
 
 /* ── смена стратегии ────────────────────────────────────────── */
+/* Ключи каталога, а не тексты: таблица вычисляется при загрузке (язык в
+   этот момент ещё дефолтный) - t() вызывается в момент вывода. */
 const AUTO_REASON = {
-  off: "режим выключен",
-  full: "всё отвечает — менять нечего",
-  cooldown: "подбор был недавно — пауза",
-  preset_off: "пресет «Выкл»: обход выключен намеренно",
-  none: "полной стратегии не найдено — оставляю текущую",
-  already: "лучшая стратегия уже активна",
+  off: "auto.reason.off",
+  full: "auto.reason.full",
+  cooldown: "auto.reason.cooldown",
+  preset_off: "auto.reason.preset_off",
+  none: "auto.reason.none",
+  already: "auto.reason.already",
 };
 
 function fmtMinutes(sec) {
@@ -444,35 +448,36 @@ function renderTray(st) {
   const hidden = !!st.window_hidden;
   const btn = $("#btn-hide-window");
   btn.disabled = !st.tray_running || hidden || S.busy;
-  btn.textContent = hidden ? "Окно скрыто" : "Скрыть окно";
+  btn.textContent = hidden ? t("ui.tray.shown_btn") : t("ui.tray.hide_btn");
 
   // сводка на Обзоре: трей включён/выключен одним словом
-  $("#v-tray").textContent = !st.tray ? "выключен"
-    : (st.tray_running ? "вкл" : "вкл, иконка не поднялась");
+  $("#v-tray").textContent = !st.tray ? t("ui.tray.off")
+    : (st.tray_running ? t("ui.on") : t("ui.tray.on_no_icon"));
 
   $("#tray-note").textContent = st.tray
     ? (st.tray_running
-        ? "иконка в трее: меню меняет пресет и стратегию, обход не выключается"
-        : "трей включён, но иконка не поднялась (нет интерактивного десктопа)")
-    : "трей выключен: закрытие окна выходит из приложения";
+        ? t("ui.tray.note_on")
+        : t("ui.tray.note_no_icon"))
+    : t("ui.tray.note_off");
 }
 
 async function setTray(on) {
   if (S.busy) return;
-  setBusy(true, on ? "включаю трей…" : "выключаю трей…");
+  setBusy(true, on ? t("msg.tray.enabling") : t("msg.tray.disabling"));
   try {
     const res = await api().set_tray(!!on);
     if (res && res.ok) {
-      toast(on ? "Трей включён" : "Трей выключен", "ok");
+      toast(on ? t("msg.tray.enabled") : t("msg.tray.disabled"), "ok");
     } else {
-      toast("Трей: " + ((res && res.error) || "не удалось"), "err");
+      toast(t("err.tray_prefix") +
+            ((res && res.error) || t("msg.cant")), "err");
       $("#tray-enabled").checked = false;   // отказ - чекбокс не врёт
     }
   } catch (e) {
-    toast("Ошибка: " + e, "err");
+    toast(t("err.error_prefix") + e, "err");
     $("#tray-enabled").checked = false;
   } finally {
-    setBusy(false, "готов");
+    setBusy(false, t("msg.ready"));
     await refreshState();
   }
 }
@@ -482,13 +487,14 @@ async function hideWindow() {
   try {
     const res = await api().hide_window();
     if (res && res.ok) {
-      toast("Окно скрыто — открывай двойным кликом по иконке трея", "ok");
+      toast(t("msg.tray.hidden"), "ok");
     } else {
-      toast("Скрыть не удалось: " + ((res && res.error) || "нет трея"), "err");
+      toast(t("err.hide_failed") +
+            ((res && res.error) || t("err.no_tray")), "err");
     }
     await refreshState();
   } catch (e) {
-    toast("Ошибка: " + e, "err");
+    toast(t("err.error_prefix") + e, "err");
   }
 }
 
@@ -556,8 +562,10 @@ async function runAuto(label = t("msg.auto.running")) {
     } else if (res.applied) {
       toast(t("msg.auto.applied", { label: res.label || labelOf(res.best) }), "ok");
     } else {
+      const reasonKey = AUTO_REASON[res.reason];
       toast(t("err.auto_prefix") +
-            tx(AUTO_REASON[res.reason] || res.reason || t("msg.auto.no_changes")), "");
+            (reasonKey ? t(reasonKey)
+                       : (res.reason || t("msg.auto.no_changes"))), "");
     }
     return res;
   } catch (e) {
@@ -572,14 +580,12 @@ async function runAuto(label = t("msg.auto.running")) {
 async function createService(key) {
   const p = S.presets.find((x) => x.key === key);
   if (!p || p.off || !key) {
-    toast("Выберите пресет в разделе «Пресеты»", "");
+    toast(t("msg.pick_preset"), "");
     return;
   }
   const strat = p.strategy_label || labelOf(p.strategy);
-  const okBox = await confirmBox("Создать службу",
-    `Папка релиза на месте, но служба zapret не установлена.\n\n` +
-    `Применить пресет «${p.title}» со стратегией ${strat}? ` +
-    `Он создаст службу и включит обход.`);
+  const okBox = await confirmBox(t("msg.create_service.title"),
+    t("msg.create_service.body", { title: p.title, strategy: strat }));
   if (!okBox) return;
   // confirmed=true: вопрос уже задан - applyPreset не должен спрашивать снова
   await applyPreset(p, true);
@@ -588,13 +594,11 @@ async function createService(key) {
 async function restoreAfterRestart(key) {
   const p = S.presets.find((x) => x.key === key);
   if (!p || p.off || !key) {
-    toast("Выберите пресет в разделе «Пресеты»", "");
+    toast(t("msg.pick_preset"), "");
     return;
   }
-  const okBox = await confirmBox("Восстановить после перезапуска",
-    `Служба запущена, но Diaspas не распознал текущий пресет\n` +
-    `(правки через service.bat или автозапуск после перезагрузки).\n\n` +
-    `Применить пресет «${p.title}» для синхронизации состояния?`);
+  const okBox = await confirmBox(t("msg.cta.restore"),
+    t("msg.restore.body", { title: p.title }));
   if (!okBox) return;
   await applyPreset(p, true);
 }
@@ -621,7 +625,7 @@ async function refreshStrategies() {
     renderStrategies(st);
     return st;
   } catch (e) {
-    toast("Ошибка: " + e, "err");
+    toast(t("err.error_prefix") + e, "err");
     return null;
   }
 }
@@ -699,11 +703,12 @@ function strategyTargetKey() {
 
 /* ── YouTube WS (zapret 2.0.0+): профиль GooglevideoWS ───────────── */
 
+/* Ключи каталога: t() вызывается в момент вывода (см. AUTO_REASON). */
 const WS_LABELS = {
-  disabled: "выключен",
-  "ws-fake": "fake — фейк + disorder",
-  "ws-disorder": "disorder (по умолчанию)",
-  "ws-disorder2": "disorder2",
+  disabled: "ui.ws.disabled",
+  "ws-fake": "ui.ws.fake",
+  "ws-disorder": "ui.ws.disorder",
+  "ws-disorder2": "ui.ws.disorder2",
 };
 
 function renderYoutubeWs(ws) {
@@ -717,7 +722,7 @@ function renderYoutubeWs(ws) {
     .forEach((mode) => {
       const opt = document.createElement("option");
       opt.value = mode;
-      opt.textContent = tx(WS_LABELS[mode] || mode);
+      opt.textContent = WS_LABELS[mode] ? t(WS_LABELS[mode]) : mode;
       sel.appendChild(opt);
     });
   sel.value = ws.mode || "disabled";
@@ -738,7 +743,7 @@ async function changeYoutubeWs(ev) {
   if (S.strategies && S.strategies.youtube_ws) {
     S.strategies.youtube_ws.mode = mode;
   }
-  toast("YouTube WS: " + tx(WS_LABELS[mode] || mode), "ok");
+  toast("YouTube WS: " + (WS_LABELS[mode] ? t(WS_LABELS[mode]) : mode), "ok");
   await refreshStrategies();
 }
 
@@ -855,21 +860,23 @@ async function tryChosenStrategy() {
 async function exportCurrentPreset() {
   const key = (S.state && S.state.preset_key)
     || (S.strategies && S.strategies.target_preset);
-  if (!key) { toast("Нет текущего пресета для экспорта", "err"); return; }
+  if (!key) { toast(t("msg.export.no_preset"), "err"); return; }
   try {
     const res = await api().export_preset(key);
     if (!res || !res.ok) {
-      toast("Экспорт: " + ((res && res.error) || "не удалось"), "err");
+      toast(t("err.export_prefix") +
+            ((res && res.error) || t("msg.cant")), "err");
       return;
     }
     try {
       await navigator.clipboard.writeText(res.json);
-      toast("Связка скопирована в буфер обмена", "ok");
+      toast(t("msg.export.copied"), "ok");
     } catch {
-      await promptBox("Экспорт связки", "Сохраните текст:", res.json);
+      await promptBox(t("ui.bundle.export_title"),
+                      t("ui.bundle.export_body"), res.json);
     }
   } catch (e) {
-    toast("Ошибка экспорта: " + e, "err");
+    toast(t("err.export_error") + e, "err");
   }
 }
 
@@ -885,9 +892,8 @@ async function finishPresetImport(res) {
 }
 
 async function importPresetBundle() {
-  const text = await promptBox("Импорт связки",
-    "Вставьте json связки (title обязателен). Стратегия проверяется по " +
-    "этой установке: чужой файл не запишется.", "");
+  const text = await promptBox(t("ui.bundle.import_title"),
+    t("ui.bundle.import_body"), "");
   if (!text) return;
   try {
     await finishPresetImport(await api().import_preset(text));
@@ -1429,7 +1435,7 @@ async function refreshPresets() {
   try {
     renderPresets(await api().presets());
   } catch (e) {
-    toast("Не удалось обновить пресеты: " + e, "err");
+    toast(t("err.presets_refresh") + e, "err");
   }
 }
 
@@ -1444,7 +1450,7 @@ async function presetAction(act, p) {
   if (S.busy) return;
   if (act === "edit") return openPresetEditor(p);
   if (act === "dup") {
-    setBusy(true, "дублирую пресет…");
+    setBusy(true, t("msg.preset.duping"));
     try {
       const res = await api().preset_duplicate(p.key);
       if (res && res.ok) {
@@ -1457,7 +1463,7 @@ async function presetAction(act, p) {
     } catch (e) {
       toast(t("err.copy_error") + e, "err");
     } finally {
-      setBusy(false, "готов");
+      setBusy(false, t("msg.ready"));
     }
     return;
   }
@@ -1465,11 +1471,11 @@ async function presetAction(act, p) {
     const ok = await confirmBox(t("msg.preset.delete_title"),
       t("msg.preset.delete_confirm", { title: p.title }));
     if (!ok) return;
-    setBusy(true, "удаляю пресет…");
+    setBusy(true, t("msg.preset.deleting"));
     try {
       const res = await api().preset_delete(p.key);
       if (res && res.ok) {
-        toast("Пресет удалён", "ok");
+        toast(t("msg.preset.deleted"), "ok");
         await refreshPresets();
       } else {
         toast(t("err.delete_prefix") +
@@ -1478,7 +1484,7 @@ async function presetAction(act, p) {
     } catch (e) {
       toast(t("err.delete_error") + e, "err");
     } finally {
-      setBusy(false, "готов");
+      setBusy(false, t("msg.ready"));
     }
   }
 }
@@ -1516,7 +1522,7 @@ async function openPresetEditor(p) {
   // переопределение селектора редактор не трогает
   const current = p.default_strategy || "";
   if (current && items.indexOf(current) === -1) items = [current, ...items];
-  if (!current) addOpt("", "выкл (пресет без обхода)");
+  if (!current) addOpt("", t("ui.editor.off_option"));
   items.forEach((name) => addOpt(name, labelOf(name)));
   if (!items.length && current) addOpt(current, labelOf(current));
   sel.value = current;
@@ -1544,7 +1550,7 @@ async function savePresetEditor() {
   };
   const errBox = $("#pe-error");
   errBox.classList.add("hidden");
-  setBusy(true, "сохраняю пресет…");
+  setBusy(true, t("msg.preset.saving"));
   try {
     const res = await api().preset_save(data);
     if (!res || !res.ok) {
@@ -1561,7 +1567,7 @@ async function savePresetEditor() {
     errBox.textContent = t("err.error_prefix") + e;
     errBox.classList.remove("hidden");
   } finally {
-    setBusy(false, "готов");
+    setBusy(false, t("msg.ready"));
   }
 }
 
@@ -1597,7 +1603,7 @@ async function applyPreset(p, confirmed = false) {
   } catch (e) {
     toast(t("err.error_prefix") + e, "err");
   } finally {
-    setBusy(false, "готов");
+    setBusy(false, t("msg.ready"));
     await refreshState();
     await refreshStrategies();
     await refreshPresets();
@@ -2299,7 +2305,7 @@ async function init() {
     await refreshStrategies();
     await refreshHistory();
     await refreshUserGroups();
-    $("#statusbar-text").textContent = "готов";
+    $("#statusbar-text").textContent = t("msg.ready");
     await warmupPrivileges();
     // Перебор уже идёт без окна (задача DiaspasSelector запущена ранее):
     // показываем прогресс и НЕ даём авто-старту запустить второй цикл
@@ -2319,7 +2325,7 @@ async function init() {
       // подбор + применение лучшей стратегии. Один раз на сессию.
       S.autoStarted = true;
       setTimeout(() => {
-        runAuto("авто: проверяю доступность при запуске…");
+        runAuto(t("msg.auto.at_startup"));
       }, 400);
     }
     // список источников/версий - авто-загрузка, чтобы select «источник» не
@@ -2327,7 +2333,7 @@ async function init() {
     // авто-режима (кэш/сеть с офлайн-фолбэком на стороне API)
     setTimeout(() => { listReleases(); }, 1500);
   } catch (e) {
-    toast("Ошибка инициализации: " + e, "err");
+    toast(t("err.init") + e, "err");
   }
 }
 
@@ -2346,42 +2352,44 @@ async function init() {
     const dot = $("#tg-dot");
     if (!tg.installed) {
       dot.className = "big-dot unknown";
-      $("#tg-headline").textContent = "не установлено";
-      $("#tg-sub").textContent = "официальный релиз с проверкой sha256";
+      $("#tg-headline").textContent = t("ui.tg.not_installed");
+      $("#tg-sub").textContent = t("ui.tg.install_hint");
     } else if (tg.running) {
       dot.className = tg.listening === false ? "big-dot warn" : "big-dot ok";
       $("#tg-headline").textContent =
-        tg.listening === false ? "запущен, но порт молчит" : "работает";
+        tg.listening === false ? t("ui.tg.port_silent") : t("ui.tg.working");
       $("#tg-sub").textContent = tg.host + ":" + tg.port +
-        (tg.listening === false ? "" : " принимает соединения");
+        (tg.listening === false ? "" : t("ui.tg.accepts"));
     } else {
       dot.className = "big-dot warn";
-      $("#tg-headline").textContent = "установлено, не запущено";
+      $("#tg-headline").textContent = t("ui.tg.installed_stopped");
       $("#tg-sub").textContent = tg.host + ":" + tg.port;
     }
     $("#tg-tag").textContent = tg.tag || "—";
     $("#tg-addr").textContent = tg.host + ":" + tg.port +
-      (tg.link ? " · ссылка готова" : " · секрета нет");
+      (tg.link ? t("ui.tg.link_ready") : t("ui.tg.no_secret"));
     // подключение: клиенты на порту (событие state каждые 5 с)
     $("#tg-conn").textContent = !tg.installed ? "—"
-      : (tg.connected ? `да · клиентов ${tg.clients}` : "нет клиентов");
-    $("#tg-auto").textContent = tg.autostart ? "вкл" : "выкл";
-    $("#tg-zlist").textContent = tg.zapret_list ? "добавлены" : "не добавлены";
+      : (tg.connected ? t("ui.tg.clients", { n: tg.clients })
+                      : t("ui.tg.no_clients"));
+    $("#tg-auto").textContent = tg.autostart ? t("ui.on") : t("ui.off");
+    $("#tg-zlist").textContent = tg.zapret_list
+      ? t("ui.tg.domains_added") : t("ui.tg.domains_missing");
     $("#tg-btn-autostart").textContent =
-      "Автозапуск: " + (tg.autostart ? "вкл" : "выкл");
+      t("ui.tg.autostart_btn", { state: tg.autostart ? t("ui.on") : t("ui.off") });
     $("#tg-btn-zapret").textContent =
-      "Telegram-домены: " + (tg.zapret_list ? "вкл" : "выкл");
+      t("ui.tg.domains_btn", { state: tg.zapret_list ? t("ui.on") : t("ui.off") });
     $("#tg-btn-start").disabled = !tg.installed || tg.running;
     $("#tg-btn-stop").disabled = !tg.running;
     $("#tg-btn-link").disabled = !tg.link;
     $("#tg-status").textContent = tg.installed
-      ? (tg.running ? "онлайн" : "офлайн") : "";
+      ? (tg.running ? t("ui.tg.online") : t("ui.tg.offline")) : "";
     const notes = [];
     if (tg.foreign && tg.foreign.length) {
-      notes.push("чужая копия процесса: " + tg.foreign.join(", "));
+      notes.push(t("ui.tg.foreign") + tg.foreign.join(", "));
     }
     if (!tg.config_found) {
-      notes.push("конфиг не найден — запустите прокси один раз");
+      notes.push(t("ui.tg.no_config"));
     }
     $("#tg-note").textContent = notes.join(" · ");
     updateBgChip();           // TgWsProxy запущен/остановлен - чип актуален
@@ -2391,11 +2399,12 @@ async function init() {
     try {
       const res = await api()[name](...args);
       if (!res || !res.ok) {
-        toast("TgWsProxy: " + ((res && res.error) || "не удалось"), "err");
+        toast(t("err.tg_prefix") +
+              ((res && res.error) || t("msg.cant")), "err");
       }
       return res;
     } catch (e) {
-      toast("TgWsProxy: " + e, "err");
+      toast(t("err.tg_prefix") + e, "err");
       return null;
     }
   }
@@ -2405,16 +2414,17 @@ async function init() {
   }
 
   $("#tg-btn-install").onclick = async () => {
-    setBusy(true, "устанавливаю TgWsProxy…");
+    setBusy(true, t("msg.tg.installing"));
     try {
       const res = await tgCall("tg_install");
       if (res && res.ok) {
-        toast("TgWsProxy " + (res.updated ? "обновлён" : "установлен") +
+        toast("TgWsProxy " +
+              (res.updated ? t("msg.tg.updated") : t("msg.tg.installed")) +
               ": " + res.tag, "ok");
       }
       await tgRefresh();
     } finally {
-      setBusy(false, "готов");
+      setBusy(false, t("msg.ready"));
       await refreshState();
     }
   };
@@ -2422,11 +2432,10 @@ async function init() {
     const res = await tgCall("tg_check_update");
     if (res && res.ok) {
       if (res.update_available) {
-        toast("Доступна версия " + res.latest +
-              " (стоит " + (res.current || "нет") + ")");
+        toast(t("msg.tg.available",
+                { latest: res.latest, current: res.current || t("msg.tg.no_current") }));
       } else {
-        toast("Установлена последняя версия (" +
-              (res.current || "?") + ")", "ok");
+        toast(t("msg.tg.latest", { current: res.current || "?" }), "ok");
       }
     }
   };
@@ -2443,9 +2452,9 @@ async function init() {
     if (!res || !res.ok) return;
     try {
       await navigator.clipboard.writeText(res.link);
-      toast("Ссылка скопирована — вставьте в «Избранное» Telegram", "ok");
+      toast(t("msg.tg.link_copied"), "ok");
     } catch {
-      window.prompt("Скопируйте ссылку:", res.link);
+      window.prompt(t("msg.tg.copy_link"), res.link);
     }
   };
   $("#tg-btn-dir").onclick = () => tgCall("tg_open_dir");
@@ -2453,8 +2462,8 @@ async function init() {
     const res = await tgCall("tg_connect");
     if (res && res.ok) {
       toast(res.running
-        ? "Диалог подключения открыт — подтвердите в Telegram"
-        : "Диалог открыт, но прокси не запущен — сначала «Запустить»",
+        ? t("msg.tg.connect_dialog")
+        : t("msg.tg.connect_no_proxy"),
         res.running ? "ok" : "");
     }
   };
@@ -2462,10 +2471,10 @@ async function init() {
     const res = await tgCall("tg_check_conn");
     if (res && res.ok) {
       if (res.connected) {
-        toast(`Подключено: клиентов ${res.clients}` +
+        toast(t("msg.tg.connected", { n: res.clients }) +
               (res.telegram ? " (Telegram)" : ""), "ok");
       } else {
-        toast("Клиентов нет — Telegram не подключён к прокси", "err");
+        toast(t("msg.tg.not_connected"), "err");
       }
       await tgRefresh();
     }
@@ -2477,18 +2486,17 @@ async function init() {
   $("#tg-btn-dc").onclick = async () => {
     const res = await tgCall("tg_fix_dc");
     if (res && res.ok) {
-      toast(res.changed ? "dc_ip исправлен (оставлен DC 4)"
-                        : "dc_ip уже в норме", "ok");
+      toast(res.changed ? t("msg.tg.dc_fixed") : t("msg.tg.dc_ok"), "ok");
     }
     await tgRefresh();
   };
   $("#tg-btn-zapret").onclick = async () => {
-    setBusy(true, "обновляю список zapret…");
+    setBusy(true, t("msg.tg.updating_list"));
     try {
       await tgCall("tg_zapret_list", !(T && T.zapret_list));
       await tgRefresh();
     } finally {
-      setBusy(false, "готов");
+      setBusy(false, t("msg.ready"));
       await refreshState();
     }
   };
@@ -2505,22 +2513,22 @@ async function warmupPrivileges() {
   // не заметить за окном Diaspas, и «ничего не произошло».
   const info = await api().prepare_privileges();
   if (!info || info.have_task) return;
-  const ok = await confirmBox(info.title || "Права администратора",
-                              info.body || "Подтвердить?");
+  const ok = await confirmBox(info.title || t("ui.warmup.title"),
+                              info.body || t("ui.warmup.body"));
   if (!ok) {
-    toast(info.declined || "Отклонено: UAC потребуется при операциях", "err");
+    toast(info.declined || t("msg.warmup.declined"), "err");
     return;
   }
-  setBusy(true, "регистрирую служебную задачу…");
+  setBusy(true, t("msg.warmup.registering"));
   try {
     const res = await api().register_task_now();
     if (res && res.registered) {
-      toast("Готово: дальше операции без запросов прав", "ok");
+      toast(t("msg.warmup.done"), "ok");
     } else {
-      toast("Не подтверждено: операции будут спрашивать права", "err");
+      toast(t("msg.warmup.not_confirmed"), "err");
     }
   } finally {
-    setBusy(false, "готов");
+    setBusy(false, t("msg.ready"));
     await refreshState();
   }
 }
