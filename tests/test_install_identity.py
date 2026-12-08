@@ -157,6 +157,20 @@ def test_settings_list_instead_of_dict_is_quarantined(isolated, tmp_path):
     assert (tmp_path / "settings.broken").is_file()
 
 
+def test_settings_with_bom_are_read_not_quarantined(isolated, tmp_path):
+    """BOM (PowerShell/внешний редактор) - не повреждение: настройки живы.
+
+    Регрессия 07-08.12: settings.json, перезаписанный с UTF-8 BOM, был
+    принят за битый и сброшен целиком - пропали режим стратегии, язык и
+    папка установки.
+    """
+    data = {"strategy_mode": "manual", "lang": "ru", "zapret_dir": "C:\\x"}
+    (tmp_path / "settings.json").write_text(
+        "\ufeff" + json.dumps(data), encoding="utf-8")
+    assert paths.read_settings() == data
+    assert not (tmp_path / "settings.broken").exists()
+
+
 def test_missing_settings_is_not_an_error(isolated):
     assert paths.read_settings() == {}
     assert not (isolated / "settings.broken").exists()

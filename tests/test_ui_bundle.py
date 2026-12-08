@@ -87,6 +87,16 @@ def test_lang_switch_without_reload():
     assert "el._ruText" in INDEX_HTML, "откат EN->RU требует оригинала"
 
 
+def test_strategy_select_keeps_user_choice():
+    """State-события не перетирают выбор пользователя в селекте (этап V).
+
+    Регрессия: renderStrategy на каждом state-событии выставлял селект на
+    текущую стратегию службы (ALT11), и выбрать другую было невозможно.
+    """
+    assert "_userPicked" in INDEX_HTML
+    assert "_lastSvcStrat" in INDEX_HTML
+
+
 def test_log_format_line_matches_file():
     """Строка в окне и строка на диске - один и тот же формат.
 

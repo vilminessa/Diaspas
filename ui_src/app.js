@@ -369,15 +369,32 @@ function agoText(epoch) {
     : t("msg.N_days_ago", { d: Math.round(hours / 24) });
 }
 
+/* Последняя ФАКТИЧЕСКАЯ стратегия службы и сигнатура списка опций:
+   state-события приходят постоянно (tg, cooldown, операции), и перетирать
+   ими выбор пользователя нельзя - иначе селект «сам» прыгает обратно на
+   текущую стратегию (например, ALT11), а кнопка «Применить» прячется. */
+let _selSig = "";
+let _lastSvcStrat = "";
+
 function renderStrategy(st) {
   const sel = $("#strategy-select");
   const list = st.strategies || [];
-  sel.innerHTML = list.length
-    ? list.map((s) => `<option value="${escapeHtml(s.file)}">` +
-                      `${escapeHtml(s.label)}</option>`).join("")
-    : `<option value="">${escapeHtml(t("msg.no_strategies"))}</option>`;
+  const sig = list.map((s) => s.file).join("|");
+  if (sig !== _selSig) {
+    _selSig = sig;
+    sel.innerHTML = list.length
+      ? list.map((s) => `<option value="${escapeHtml(s.file)}">` +
+                        `${escapeHtml(s.label)}</option>`).join("")
+      : `<option value="">${escapeHtml(t("msg.no_strategies"))}</option>`;
+  }
   const active = list.find((s) => s.active);
-  sel.value = active ? active.file : (st.strategy_file || "");
+  const svc = active ? active.file : (st.strategy_file || "");
+  // выбор пользователя держится, пока служба не сменила стратегию сама
+  if (svc !== _lastSvcStrat || !sel._userPicked) {
+    if (sel.value !== svc) sel.value = svc;
+    sel._userPicked = false;
+  }
+  _lastSvcStrat = svc;
 
   $("#auto-strategy").checked = st.strategy_mode === "auto";
   syncStrategyControls();
@@ -637,6 +654,10 @@ function renderStrategies(st) {
   // иначе кнопка «Применить» висит на пункте, который уже стоит, и
   // «текущая стратегия» выглядит врём
   sel.value = st.current_strategy || st.preset_strategy || st.items[0];
+  // явное обновление от API (после операции/смены версии) - авторитетно:
+  // незавершённый выбор пользователя сбрасывается
+  sel._userPicked = false;
+  _lastSvcStrat = st.current_strategy || sel.value;
   const layout = st.layout === "winws"
     ? "win-bundle (preset*.cmd)" : "Flowseal (general*.bat)";
   $("#strategy-layout").textContent = layout;
@@ -2166,7 +2187,10 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#btn-apply-strategy").onclick = applyChosenStrategy;
   $("#btn-save-strategy").onclick = saveChosenStrategy;
   $("#btn-try-strategy").onclick = tryChosenStrategy;
-  $("#strategy-select").onchange = updateStrategyButtons;
+  $("#strategy-select").onchange = (e) => {
+    e.target._userPicked = true;   // не перетирать выбор state-событиями
+    updateStrategyButtons();
+  };
   $("#strategy-preset").onchange = updateStrategyButtons;
   // авто-режим при запуске и трей
   $("#auto-strategy").onchange = toggleAutoMode;
