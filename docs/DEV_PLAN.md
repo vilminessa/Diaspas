@@ -276,11 +276,23 @@ API-раундтрип и честные ошибки без папки уста
     `takeBestStrategy`, `renderStrategies`, разбор стратегии,
     `toggleAutoMode`/`runAuto`+`AUTO_REASON`, `WS_LABELS`, `agoText`/
     `fmtAge`/`fmtMinutes`, прогресс перебора) — целиком, ~90 ключей RU/EN;
-    в каталоге итого **324 ключа**, из `app.js` через `t()` — **117**.
-  Остаток по функциям: пробы/диагностика/A-B → версии/установка →
-  Telegram → init/тосты/state/render (инвентарь —
-  `docs/appjs_ru_inventory.json`:304 строки /227 уникальных /49 функций,
-  обновлён после партии2);
+  - **партия3** (пробы/диагностика/A-B + версии/установка/самообновление:
+    `runProbes`/`renderProbes`, `runDiagnose`, группы проб
+    (`addProbeTarget`/`removeProbeGroup`/`refreshUserGroups`),
+    `VERDICT_MARK` → ключи каталога, `runAb`, `listReleases`/
+    `renderReleaseTable`/`downloadChosen`, `renderVersions`,
+    `switchVersion`/`rollbackVersion`/`removeVersion`/`offerStale`,
+    `checkUpdate`/`updateLatest`/`checkInstall`, `installRelease`,
+    `runSelfUpdate`, `renderVersion`, CTA-подписи `renderState`) —
+    целиком; попутно исправлен скрытый ReferenceError в
+    `removeProbeGroup` (`report` не была объявлена — теперь `S.probes`);
+    в каталоге итого **441 ключ**, из `app.js` через `t()` — **229**;
+  Остаток (инвентарь `docs/appjs_ru_inventory.json` обновлён:
+  134 строки / 111 уникальных / 23 функции): Telegram → init/тосты/
+  state/render → прочее. Оставшиеся литералы таблиц (`AUTO_REASON`,
+  `WS_LABELS`) намеренно русские: они переводятся через `tx()` в момент
+  вывода, потому что таблица вычисляется при загрузке (язык в этот
+  момент ещё дефолтный);
 - волна 3 — литералы `ui/webapp.py` (241, включая строки журнала) → `tr(...)`.
 
 Готовность волны1: статическое окно полностью переключается на EN,
