@@ -29,7 +29,7 @@ import webview
 import version
 from dataclasses import replace
 
-from core import abtest, autoselect, autoswitch, history, installs, log as dlog, oplock, paths
+from core import abtest, autoselect, autostart, autoswitch, history, installs, log as dlog, oplock, paths
 from core import presets as presets_mod
 from core import probes, release, service, strategies as strategies_mod, tgproxy, tray, win32
 from core import youtube_ws
@@ -1918,6 +1918,25 @@ class App:
             self.emitter.emit("state", self.state())
         return res
 
+    # -- автозапуск Diaspas ------------------------------------------------
+
+    def autostart_get(self) -> dict:
+        """Текущее состояние RunKey - для переключателя в настройках."""
+        return {"ok": True, "enabled": autostart.enabled()}
+
+    def autostart_set(self, enable: bool) -> dict:
+        """Включить/выключить автозапуск (HKCU - без UAC, без op)."""
+        if not isinstance(enable, bool):
+            return {"ok": False, "enabled": autostart.enabled(),
+                    "error": "ожидался bool"}
+        res = autostart.set_enabled(enable)
+        if res.get("ok"):
+            self.log("info", "автозапуск Diaspas: "
+                     + ("включён" if enable else "выключен"))
+        else:
+            self.log("error", f"автозапуск Diaspas: {res.get('error')}")
+        return res
+
     def stop(self) -> None:
         """Погасить фоновый опрос состояния (поток-демон завершится сам)."""
         self._running = False
@@ -2058,6 +2077,10 @@ def run() -> int:
     api.log_tail = guard(app.log_tail)
     api.open_log = guard(app.open_log)
     api.pick_dir = guard(app.pick_dir)
+    # автозапуск Diaspas: HKCU RunKey - прав администратора не требует,
+    # поэтому без op
+    api.autostart_get = guard(app.autostart_get)
+    api.autostart_set = guard(app.autostart_set)
     # операции, которые трогают службу и установку: только по одной сразу
     api.try_strategy = op("проба стратегии")(guard(app.try_strategy))
     api.apply_preset = op("применение пресета")(guard(app.apply_preset))

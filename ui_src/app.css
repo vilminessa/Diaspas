@@ -70,6 +70,17 @@ body { display: flex; flex-direction: column; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* подпись сборки в шапке: тот же тег, что в статус-баре, компактным бейджем */
+.ver-badge {
+  font: 11px var(--mono);
+  color: var(--faint);
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.ver-badge:empty { display: none; }
+.ver-badge.beta { color: var(--warn); border-color: rgba(255, 180, 84, .35); }
 
 .status-pill {
   display: inline-flex;
@@ -491,6 +502,18 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
 }
 .toast.err { border-left-color: var(--err); }
 .toast.ok { border-left-color: var(--ok); }
+
+/* ── доступность: видимый фокус с клавиатуры (E2) ─────────── */
+.btn:focus-visible,
+.tab:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+.preset-card:focus-visible,
+.preset-act:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 
 /* ── утилиты ───────────────────────────────────────────────── */
 .muted { color: var(--muted); }

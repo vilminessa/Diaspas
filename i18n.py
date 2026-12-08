@@ -613,6 +613,21 @@ RU: dict[str, str] = {
     "ui.editor.off_option": "выкл (пресет без обхода)",
     "msg.auto.at_startup": "авто: проверяю доступность при запуске…",
     "err.init": "Ошибка инициализации: ",
+    # -- Этап E: доступность, «О программе», автозапуск, сброс стратегии ----
+    "ui.aria.tabs": "Разделы окна",
+    "ui.aria.lang": "Язык интерфейса",
+    "ui.autostart.label": "запускать с Windows",
+    "msg.autostart.on": "Автозапуск включён",
+    "msg.autostart.off": "Автозапуск выключен",
+    "ui.about.btn": "О программе…",
+    "ui.about.title": "О программе",
+    "ui.about.components": "Компоненты и лицензии:",
+    "ui.about.components_list": "zapret (Flowseal) · pywebview / WebView2 · PyInstaller · Python",
+    "ui.about.licenses_note": "Полные тексты лицензий — THIRD_PARTY_NOTICES.md рядом с программой.",
+    "ui.about.close": "Закрыть",
+    "ui.btn.reset_strategy": "Сбросить стратегию",
+    "msg.reset_strategy.done": "Стратегия пресета сброшена к дефолту",
+    "msg.reset_strategy.failed": "Сброс не удался: ",
 }
 
 EN: dict[str, str] = {
@@ -1214,6 +1229,21 @@ EN: dict[str, str] = {
     "ui.editor.off_option": "off (preset without bypass)",
     "msg.auto.at_startup": "auto: checking availability at startup…",
     "err.init": "Initialization error: ",
+    # -- stage E: accessibility, About, autostart, strategy reset -----------
+    "ui.aria.tabs": "Window sections",
+    "ui.aria.lang": "Interface language",
+    "ui.autostart.label": "start with Windows",
+    "msg.autostart.on": "Autostart enabled",
+    "msg.autostart.off": "Autostart disabled",
+    "ui.about.btn": "About…",
+    "ui.about.title": "About",
+    "ui.about.components": "Components and licenses:",
+    "ui.about.components_list": "zapret (Flowseal) · pywebview / WebView2 · PyInstaller · Python",
+    "ui.about.licenses_note": "Full license texts: THIRD_PARTY_NOTICES.md next to the app.",
+    "ui.about.close": "Close",
+    "ui.btn.reset_strategy": "Reset strategy",
+    "msg.reset_strategy.done": "Preset strategy reset to default",
+    "msg.reset_strategy.failed": "Reset failed: ",
 }
 
 LANGS: tuple[str, ...] = ("ru", "en")

@@ -50,15 +50,14 @@ function applyStaticLang(lang) {
       ? (map[normI18n(el._ruText)] || el._ruText)
       : el._ruText;
   });
-  // title-тултипы: полные подсказки, ушедшие из абзацев, тоже переводим
-  document.querySelectorAll("body [title]").forEach((el) => {
-    if (el._ruTitle === undefined) {
-      el._ruTitle = el.getAttribute("title") || "";
-    }
-    const src = el._ruTitle;
-    el.setAttribute("title", lang === "en"
-      ? (map[normI18n(src)] || src)
-      : src);
+  // title-тултипы и aria-label: полные подсказки, ушедшие из абзацев,
+  // тоже переводим; оригинал запоминается в _ruTitle/_ruAria
+  [["title", "_ruTitle"], ["aria-label", "_ruAria"]].forEach(([attr, memo]) => {
+    document.querySelectorAll(`body [${attr}]`).forEach((el) => {
+      if (el[memo] === undefined) el[memo] = el.getAttribute(attr) || "";
+      const src = el[memo];
+      el.setAttribute(attr, lang === "en" ? (map[normI18n(src)] || src) : src);
+    });
   });
 }
 
@@ -237,8 +236,15 @@ async function cancelOperation() {
 /* ── вкладки ─────────────────────────────────────────────────── */
 function switchTab(name) {
   S.tab = name;
-  document.querySelectorAll(".tab").forEach((t) =>
-    t.classList.toggle("active", t.dataset.tab === name));
+  document.querySelectorAll(".tab").forEach((t) => {
+    const on = t.dataset.tab === name;
+    t.classList.toggle("active", on);
+    // роль tab требует aria-selected в паре с active-классом
+    t.setAttribute("aria-selected", on ? "true" : "false");
+    // roving tabindex: Tab заходит в tablist один раз - на активную вкладку,
+    // дальше по вкладкам ходят стрелками
+    t.tabIndex = on ? 0 : -1;
+  });
   document.querySelectorAll(".panel").forEach((p) =>
     p.classList.toggle("active", p.id === `tab-${name}`));
 }
@@ -642,6 +648,7 @@ function renderStrategies(st) {
     sel.appendChild(opt);
     $("#btn-apply-strategy").classList.add("hidden");
     $("#btn-save-strategy").classList.add("hidden");
+    $("#btn-reset-strategy").classList.add("hidden");
     $("#strategy-layout").textContent = "";
     $("#strategy-current").textContent = "";
     return;
@@ -751,6 +758,8 @@ function updateStrategyButtons() {
   const chosen = $("#strategy-select").value;
   const running = S.strategies && S.strategies.current_strategy;
   const stored = S.strategies && S.strategies.preset_strategy;
+  const auto = !!S.state && S.state.strategy_mode === "auto";
+  const noDir = !S.state || !S.state.dir_ok;
   // «Применить» - только когда есть что менять по факту службы
   $("#btn-apply-strategy").classList.toggle(
     "hidden", !chosen || chosen === running);
@@ -758,6 +767,11 @@ function updateStrategyButtons() {
   // записанного для пресета (следующее применение пресета его использует)
   $("#btn-save-strategy").classList.toggle(
     "hidden", !chosen || chosen === stored);
+  // «Сбросить» - только когда у пресета есть сохранённое переопределение:
+  // кнопка возвращает дефолт пресета, сбрасывать нечего независимо от
+  // выбранного пункта селектора
+  $("#btn-reset-strategy").classList.toggle(
+    "hidden", !stored || auto || noDir);
   // «Попробовать» имеет смысл только против работающей службы: без неё
   // проверять нечего, и возвратить тоже нечего
   $("#btn-try-strategy").classList.toggle(
@@ -1000,18 +1014,28 @@ async function applyChosenStrategy() {
   }
 }
 
-async function saveChosenStrategy() {
-  // выбор без перезапуска службы: применится при следующем действии
-  const chosen = $("#strategy-select").value;
+/* Выбор стратегии для пресета без перезапуска службы: value - имя
+   стратегии, "" - сброс к дефолту пресета. Применится при следующем
+   действии с пресетом. */
+async function setChosenStrategy(value) {
+  if (S.busy) return;
   const key = strategyTargetKey();
-  if (!chosen || !key || key === "off") return;
+  if (!key || key === "off") {
+    toast(t("msg.need_preset"), "");
+    return;
+  }
   setBusy(true, t("msg.save_strat.running"));
   try {
-    const res = await api().set_preset_strategy(key, chosen);
+    const res = await api().set_preset_strategy(key, value);
     if (res && res.ok) {
-      toast(t("msg.save_strat.saved", { label: labelOf(chosen) }), "ok");
-    } else {
+      toast(value
+        ? t("msg.save_strat.saved", { label: labelOf(value) })
+        : t("msg.reset_strategy.done"), "ok");
+    } else if (value) {
       toast(t("err.error_prefix") +
+            ((res && res.error) || t("msg.unknown")), "err");
+    } else {
+      toast(t("msg.reset_strategy.failed") +
             ((res && res.error) || t("msg.unknown")), "err");
     }
   } catch (e) {
@@ -2124,22 +2148,133 @@ function escapeHtml(s) {
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
+/** Подпись сборки: тег релиза/беты или «unreleased». */
+function versionLabel(v) {
+  const label = (v && v.label) || "unreleased";
+  return v && v.beta ? t("ui.version.beta_suffix", { label }) : label;
+}
+
 /** Подпись сборки в статус-баре: тег релиза/беты или «unreleased». */
 function renderVersion(v) {
   S.version = v || null;
   const el = $("#app-version");
+  const top = $("#top-version");
   if (!v) {
     el.textContent = "";
     el.classList.remove("beta");
+    top.textContent = "";
+    top.classList.remove("beta");
     return;
   }
   const label = v.label || "unreleased";
-  el.textContent = v.beta ? t("ui.version.beta_suffix", { label: label })
-                          : label;
+  const text = versionLabel(v);
+  el.textContent = text;
   el.classList.toggle("beta", !!v.beta);
   el.title = v.built_from_tag
     ? t("ui.version.built_from_tag", { label: label, version: v.version })
     : t("ui.version.not_from_tag", { version: v.version });
+  // тот же тег в шапке: бейдж всегда на виду, статус-бар внизу не замечают
+  top.textContent = text;
+  top.title = t("ui.version.title");
+  top.classList.toggle("beta", !!v.beta);
+}
+
+/* ── автозапуск с Windows ─────────────────────────────────────── */
+/* Чекбокс отражает запись в реестре; отказ записи возвращает его к
+   фактическому состоянию, а не оставляет ложный выбор. */
+async function refreshAutostart() {
+  try {
+    const res = await api().autostart_get();
+    if (res && res.ok) $("#autostart-enabled").checked = !!res.enabled;
+  } catch (e) {
+    // чтение недоступно - чекбокс не трогаем, он не должен врать
+  }
+}
+
+async function setAutostart(want) {
+  const box = $("#autostart-enabled");
+  try {
+    const res = await api().autostart_set(!!want);
+    // бэкенд всегда отвечает фактическим enabled - чекбокс показывает
+    // состояние реестра, а не желание пользователя
+    box.checked = !!(res && res.enabled);
+    if (res && res.ok) {
+      toast(box.checked ? t("msg.autostart.on") : t("msg.autostart.off"), "ok");
+    } else {
+      toast(t("err.error_prefix") +
+            ((res && res.error) || t("msg.cant")), "err");
+    }
+  } catch (e) {
+    box.checked = !want;
+    toast(t("err.error_prefix") + e, "err");
+  }
+}
+
+/* ── «О программе» ─────────────────────────────────────────────── */
+/* Текст собирается при открытии: после смены языка модал сразу на текущем. */
+function openAbout() {
+  $("#about-modal-version").textContent = versionLabel(S.version);
+  $("#about-modal-body").textContent =
+    t("ui.about.components") + "\n" + t("ui.about.components_list") +
+    "\n\n" + t("ui.about.licenses_note") +
+    "\n\n" + t("app.disclaimer");
+  $("#about-modal").classList.remove("hidden");
+  $("#about-modal-close").focus();
+}
+
+function closeAbout() {
+  $("#about-modal").classList.add("hidden");
+}
+
+/* ── глобальные хоткеи ─────────────────────────────────────────── */
+/* Esc - закрыть модал/отменить операцию; Alt+1..9 - пресет;
+   Ctrl+R - пробы. Ctrl+R обязан preventDefault: иначе WebView2
+   перезагрузит окно, а навигация в этом приложении зависает. */
+function onGlobalKeydown(e) {
+  // AltGr на части раскладок приходит как Ctrl+Alt - это не хоткей
+  if (e.getModifierState && e.getModifierState("AltGraph")) return;
+
+  if (e.key === "Escape") {
+    const about = $("#about-modal");
+    const preset = $("#preset-modal");
+    if (about && !about.classList.contains("hidden")) closeAbout();
+    else if (preset && !preset.classList.contains("hidden")) closePresetEditor();
+    else if (S.busy) cancelOperation();
+    return;
+  }
+
+  // пока открыт диалог, хоткеи окна за его спиной не срабатывают
+  const modalOpen = ["#about-modal", "#modal", "#modal-input", "#preset-modal"]
+    .some((sel) => { const m = $(sel); return m && !m.classList.contains("hidden"); });
+  if (modalOpen) return;
+
+  const tgt = e.target;
+  const tag = (tgt && tgt.tagName) || "";
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (tgt && tgt.isContentEditable)) {
+    return;
+  }
+
+  if (e.altKey && !e.ctrlKey && !e.metaKey) {
+    const n = Number(e.key);
+    if (Number.isInteger(n) && n >= 1 && n <= 9) {
+      // нумерация по видимому порядку карточек, а не по отфильтрованному
+      // списку: Alt+N выбирает N-ю карточку на экране (WYSIWYG)
+      const card = document.querySelectorAll("#preset-grid .preset-card")[n - 1];
+      const p = card && S.presets
+        && S.presets.find((x) => x.key === card.dataset.key);
+      if (p) {
+        e.preventDefault();
+        applyPreset(p);
+      }
+    }
+    return;
+  }
+
+  if (e.ctrlKey && !e.altKey && !e.metaKey
+      && (e.key === "r" || e.key === "R" || e.code === "KeyR")) {
+    e.preventDefault();
+    runProbes();
+  }
 }
 
 /* ── инициализация ───────────────────────────────────────────── */
@@ -2149,6 +2284,22 @@ document.addEventListener("DOMContentLoaded", () => {
     t.onclick = () => switchTab(t.dataset.tab));
   document.querySelectorAll("[data-goto]").forEach((b) =>
     b.onclick = () => switchTab(b.dataset.goto));
+  // стрелки в tablist: переключают активную вкладку и ведут за собой фокус
+  // (roving tabindex расставляет switchTab)
+  $(".tabs").addEventListener("keydown", (e) => {
+    const tabs = [...document.querySelectorAll(".tab")];
+    const i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    let next = null;
+    if (e.key === "ArrowRight") next = (i + 1) % tabs.length;
+    else if (e.key === "ArrowLeft") next = (i - 1 + tabs.length) % tabs.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = tabs.length - 1;
+    if (next === null) return;
+    e.preventDefault();
+    switchTab(tabs[next].dataset.tab);
+    tabs[next].focus();
+  });
 
   // кнопки
   $("#btn-refresh").onclick = refreshState;
@@ -2209,7 +2360,8 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#btn-take-best").onclick = takeBestStrategy;
   // стратегии: выбор, применение и запоминание без перезапуска службы
   $("#btn-apply-strategy").onclick = applyChosenStrategy;
-  $("#btn-save-strategy").onclick = saveChosenStrategy;
+  $("#btn-save-strategy").onclick = () => setChosenStrategy($("#strategy-select").value);
+  $("#btn-reset-strategy").onclick = () => setChosenStrategy("");
   $("#btn-try-strategy").onclick = tryChosenStrategy;
   $("#strategy-select").onchange = (e) => {
     e.target._userPicked = true;   // не перетирать выбор state-событиями
@@ -2221,6 +2373,12 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#youtube-ws-select").onchange = changeYoutubeWs;
   $("#tray-enabled").onchange = (e) => setTray(e.target.checked);
   $("#btn-hide-window").onclick = hideWindow;
+  // автозапуск с Windows и «О программе»
+  $("#autostart-enabled").onchange = (e) => setAutostart(e.target.checked);
+  $("#btn-about").onclick = openAbout;
+  $("#about-modal-close").onclick = closeAbout;
+  // глобальные хоткеи: Esc / Alt+1..9 / Ctrl+R
+  document.addEventListener("keydown", onGlobalKeydown);
   $("#btn-selfupdate").onclick = runSelfUpdate;
   // перенос связки «пресет + стратегия + списки»
   $("#btn-export-preset").onclick = exportCurrentPreset;
@@ -2290,6 +2448,8 @@ async function init() {
   try {
     // доказательство живости моста: Python получит вызов и запишет в журнал
     const hello = await api().hello();
+    // мост жив - читаем фактическое состояние автозапуска в чекбокс
+    await refreshAutostart();
     // язык - до первой отрисовки: статический текст окна переводится прогоном
     const lang = (hello && hello.lang) || "ru";
     I18N.lang = lang;

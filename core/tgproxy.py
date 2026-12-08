@@ -31,7 +31,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import paths, release
+from . import autostart, paths, release
 
 # Без CREATE_NO_WINDOW дочерний консольный процесс (tasklist,
 # powershell, taskkill) от GUI-сборки создавал бы мигающее окно:
@@ -503,39 +503,20 @@ def foreign_copies() -> list[str]:
 # -- автозапуск / конфиг / zapret-список -------------------------------------
 
 def autostart_enabled() -> bool:
-    import winreg
-    try:
-        with winreg.OpenKey(
-                winreg.HKEY_CURRENT_USER,
-                r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
-            winreg.QueryValueEx(key, RUN_KEY_NAME)
-        return True
-    except OSError:
-        return False
+    """Есть ли наша запись в HKCU\\Run (механика общая с core.autostart)."""
+    return autostart.read_value(RUN_KEY_NAME) is not None
 
 
 def set_autostart(enable: bool) -> dict:
     """Собственный Run-ключ Diaspas: стартует установленный exe при входе."""
-    import winreg
     exe = exe_path()
     if enable and not exe.is_file():
         return {"ok": False, "error": "прокси не установлено"}
-    try:
-        with winreg.OpenKey(
-                winreg.HKEY_CURRENT_USER,
-                r"Software\Microsoft\Windows\CurrentVersion\Run",
-                0, winreg.KEY_SET_VALUE) as key:
-            if enable:
-                winreg.SetValueEx(key, RUN_KEY_NAME, 0, winreg.REG_SZ,
-                                  f'"{exe}"')
-            else:
-                try:
-                    winreg.DeleteValue(key, RUN_KEY_NAME)
-                except FileNotFoundError:
-                    pass
-        return {"ok": True, "autostart": bool(enable)}
-    except OSError as exc:
-        return {"ok": False, "error": str(exc)}
+    ok = (autostart.write_value(RUN_KEY_NAME, f'"{exe}"') if enable
+          else autostart.clear_value(RUN_KEY_NAME))
+    if not ok:
+        return {"ok": False, "error": "не удалось изменить ключ реестра Run"}
+    return {"ok": True, "autostart": bool(enable)}
 
 
 def fix_dc_ip() -> dict:
