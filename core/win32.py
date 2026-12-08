@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import ctypes
 import sys
+from collections.abc import Iterator
 
 if sys.platform != "win32":
     # Клей недоступен: имена есть, но равны None - вызовы клэя защищены
@@ -69,6 +70,21 @@ else:
                     ("hInstance", VP), ("hIcon", VP), ("hCursor", VP),
                     ("hBackground", VP), ("hMenuName", ctypes.c_wchar_p),
                     ("lpszClassName", ctypes.c_wchar_p), ("hClassMenu", VP)]
+
+    class PROCESSENTRY32W(ctypes.Structure):
+        # PROCESSENTRY32W из TlHelp32.h: dwSize инициализируется вызывающим
+        _fields_ = [
+            ("dwSize", ctypes.c_uint),
+            ("cntUsage", ctypes.c_uint),
+            ("th32ProcessID", ctypes.c_uint),
+            ("th32DefaultHeapID", ctypes.c_size_t),
+            ("th32ModuleID", ctypes.c_uint),
+            ("cntThreads", ctypes.c_uint),
+            ("th32ParentProcessID", ctypes.c_uint),
+            ("pcPriClassBase", ctypes.c_long),
+            ("dwFlags", ctypes.c_uint),
+            ("szExeFile", ctypes.c_wchar * 260),
+        ]
 
     class NOTIFYICONDATAW(ctypes.Structure):
         _fields_ = [("cbData", ctypes.c_uint), ("hwnd", VP),
@@ -166,6 +182,8 @@ else:
     IDYES = 6
     IDNO = 7
     ERROR_ALREADY_EXISTS = 183
+    TH32CS_SNAPPROCESS = 0x00000002
+    INVALID_HANDLE_VALUE = VP(-1).value
     IDI_APPLICATION = 32512
     IDI_ERROR = 32513
     IDI_WARNING = 32515
@@ -294,6 +312,14 @@ else:
     kernel32.GetLastError.argtypes = []
     kernel32.CreateMutexW.restype = VP
     kernel32.CreateMutexW.argtypes = [VP, ctypes.c_bool, ctypes.c_wchar_p]
+    kernel32.CreateToolhelp32Snapshot.restype = VP
+    kernel32.CreateToolhelp32Snapshot.argtypes = [ctypes.c_uint, ctypes.c_uint]
+    kernel32.Process32FirstW.restype = ctypes.c_bool
+    kernel32.Process32FirstW.argtypes = [VP, ctypes.POINTER(PROCESSENTRY32W)]
+    kernel32.Process32NextW.restype = ctypes.c_bool
+    kernel32.Process32NextW.argtypes = [VP, ctypes.POINTER(PROCESSENTRY32W)]
+    kernel32.CloseHandle.restype = ctypes.c_bool
+    kernel32.CloseHandle.argtypes = [VP]
 
 
 def monitor_work(pt, api) -> "RECT":
@@ -344,3 +370,31 @@ def colorref(rgb: tuple[int, int, int]) -> int:
 def round_px(px: float, dpi: int) -> int:
     """CSS-размер в физических пикселях экрана."""
     return int(round(px * dpi / 96))
+
+
+def process_snapshot(name: str | None = None) -> Iterator[tuple[int, str]]:
+    """(pid, exe) процессов одним снимком Toolhelp32 - без прав и окон.
+
+    Генератор: вызывающий может остановиться на первом совпадении, и снимок
+    закроется сам (finally при закрытии генератора). ``name`` - точное имя
+    exe без учёта регистра, как фильтр IMAGENAME у tasklist; None - все.
+    Замена ``tasklist`` (~850 мс на холодном кэше) одним системным вызовом.
+    """
+    if sys.platform != "win32":
+        return
+    snap = kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+    if not snap or snap == INVALID_HANDLE_VALUE:
+        return
+    try:
+        entry = PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+        if not kernel32.Process32FirstW(snap, ctypes.byref(entry)):
+            return
+        while True:
+            exe = entry.szExeFile
+            if name is None or exe.lower() == name.lower():
+                yield int(entry.th32ProcessID), exe
+            if not kernel32.Process32NextW(snap, ctypes.byref(entry)):
+                return
+    finally:
+        kernel32.CloseHandle(snap)

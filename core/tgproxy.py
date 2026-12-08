@@ -31,17 +31,16 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import autostart, paths, release
+from . import autostart, paths, release, win32
 
-# Без CREATE_NO_WINDOW дочерний консольный процесс (tasklist,
-# powershell, taskkill) от GUI-сборки создавал бы мигающее окно:
-# фоновый опрос state() дёргает tasklist каждые 5 секунд.
+# Без CREATE_NO_WINDOW дочерний консольный процесс (powershell, taskkill)
+# от GUI-сборки создавал бы мигающее окно.
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 
 REPO = "Flowseal/tg-ws-proxy"
 ASSET = "TgWsProxy_windows.exe"
 EXE_NAME = "TgWsProxy_windows.exe"
-IMAGE_NAME = "TgWsProxy_windows.exe"     # имя процесса для tasklist/taskkill
+IMAGE_NAME = "TgWsProxy_windows.exe"     # имя процесса для снимка/taskkill
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 1443
 RUN_KEY_NAME = "DiaspasTgWsProxy"
@@ -297,23 +296,13 @@ def install(progress=None) -> dict:
 # -- процесс/порт ------------------------------------------------------------
 
 def _image_pids() -> list[int]:
-    """PID всех процессов с именем TgWsProxy_windows.exe (tasklist, stdlib)."""
-    try:
-        out = subprocess.run(
-            ["tasklist", "/FI", f"IMAGENAME eq {IMAGE_NAME}", "/FO", "CSV", "/NH"],
-            capture_output=True, text=True, timeout=15,
-            creationflags=_NO_WINDOW)
-    except (OSError, subprocess.SubprocessError):
-        return []
-    pids: list[int] = []
-    for line in (out.stdout or "").splitlines():
-        parts = line.split('","')
-        if len(parts) >= 2 and parts[0].startswith('"'):
-            try:
-                pids.append(int(parts[1].strip('"')))
-            except ValueError:
-                continue
-    return pids
+    """PID всех процессов TgWsProxy_windows.exe (снимок Toolhelp, stdlib).
+
+    Семантика прежнего tasklist-фильтра IMAGENAME eq: точное имя без учёта
+    регистра; все копии (своя и чужая) - их гасит stop() и по ним же
+    running в state(). Один системный вызов вместо ~850-мс tasklist.
+    """
+    return [pid for pid, _exe in win32.process_snapshot(IMAGE_NAME)]
 
 
 def _paths_of_pids(pids: list[int]) -> list[str]:

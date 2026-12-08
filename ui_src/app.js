@@ -2063,21 +2063,55 @@ function fmtAge(sec) {
 }
 
 /* ── журнал ──────────────────────────────────────────────────── */
-function appendLog(entry) {
+/* Отрисовка журнала - самое дорогое место окна: полная пересборка innerHTML
+   на КАЖДУЮ пришедшую строку давала квадратичный рост при потоке логов.
+   Теперь appendLog только копит строки, а рендер склеивается до одного раза
+   за кадр (requestAnimationFrame). */
+const LOG_KEEP = 3000;   // строк держим в S.logs (копирование, фильтр)
+const LOG_WINDOW = 500;  // из них последних N рендерим в DOM
+
+function pushLog(entry) {
   // entry: строка формата "YYYY-MM-DD HH:MM:SS [level] text"
   const m = entry.match(/^\S+ \S+ \[(\w+)\] ([\s\S]*)$/);
   const level = m ? m[1] : "info";
   const text = m ? m[2] : entry;
   S.logs.push({ level, text, raw: entry });
-  if (S.logs.length > 3000) S.logs.shift();
-  renderLog();
+}
+
+function trimLogs() {
+  if (S.logs.length > LOG_KEEP) S.logs.splice(0, S.logs.length - LOG_KEEP);
+}
+
+let _logRenderQueued = false;
+function scheduleLogRender() {
+  if (_logRenderQueued) return;
+  _logRenderQueued = true;
+  const run = () => { _logRenderQueued = false; renderLog(); };
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
+  else setTimeout(run, 100);
+}
+
+function appendLog(entry) {
+  pushLog(entry);
+  trimLogs();
+  scheduleLogRender();
+}
+
+/* Пачка строк (log_tail прошлого запуска): вставить и отрисовать ОДИН раз. */
+function appendLogs(lines) {
+  (lines || []).forEach(pushLog);
+  trimLogs();
+  scheduleLogRender();
 }
 
 function renderLog() {
   const view = $("#log-view");
   const f = S.logFilter;
   const lines = S.logs.filter((l) => f === "all" || l.level === f);
-  view.innerHTML = lines.map((l) => {
+  // в DOM - только хвост окна: старые строки остаются в S.logs (копирование,
+  // фильтр), но не висят в разметке
+  const shown = lines.length > LOG_WINDOW ? lines.slice(-LOG_WINDOW) : lines;
+  view.innerHTML = shown.map((l) => {
     const raw = l.raw || l.text;
     const m = raw.match(/^(\S+ \S+) \[(\w+)\] ([\s\S]*)$/);
     if (!m) return `<span class="log-line lvl-old">${escapeHtml(raw)}</span>`;
@@ -2085,7 +2119,7 @@ function renderLog() {
       `<span class="lvl-${m[2]}">[${m[2]}]</span> ${escapeHtml(m[3])}</span>`;
   }).join("");
   view.scrollTop = view.scrollHeight;
-  const last = lines[lines.length - 1];
+  const last = shown[shown.length - 1];
   if (last) $("#statusbar-last").textContent = last.raw || last.text;
 }
 
@@ -2448,25 +2482,33 @@ async function init() {
   try {
     // доказательство живости моста: Python получит вызов и запишет в журнал
     const hello = await api().hello();
-    // мост жив - читаем фактическое состояние автозапуска в чекбокс
-    await refreshAutostart();
     // язык - до первой отрисовки: статический текст окна переводится прогоном
     const lang = (hello && hello.lang) || "ru";
     I18N.lang = lang;
     applyStaticLang(lang);
     $("#lang-select").value = lang;
-    renderVersion(await api().version());
-    // хвост журнала прошлого запуска + текущие строки
-    const lines = await api().log_tail(400);
-    (lines || []).forEach(appendLog);
-    renderPresets(await api().presets());
+    // Независимые чтения старта идут параллельно. refresh-* ловят ошибки
+    // сами (toast внутри), у прямых вызовов - свой catch: падение одного
+    // не срывает остальные.
+    const fail = (e) => { toast(t("err.init") + e, "err"); return null; };
+    const [version, lines, presets] = await Promise.all([
+      api().version().catch(fail),
+      api().log_tail(400).catch(fail),
+      api().presets().catch(fail),
+      refreshAutostart(),
+      refreshVersions(),
+      refreshStrategies(),
+      refreshHistory(),
+      refreshUserGroups(),
+    ]);
+    renderVersion(version);
+    // хвост журнала прошлого запуска: пачка вставляется одним рендером
+    appendLogs(lines || []);
+    // пустой список - валидный ответ, поэтому проверка на null, а не на []
+    if (presets) renderPresets(presets);
+    // состояние - после пресетов: renderState подсвечивает активный пресет
     await refreshState();
-    await refreshVersions();
-    await refreshStrategies();
-    await refreshHistory();
-    await refreshUserGroups();
     $("#statusbar-text").textContent = t("msg.ready");
-    await warmupPrivileges();
     // Перебор уже идёт без окна (задача DiaspasSelector запущена ранее):
     // показываем прогресс и НЕ даём авто-старту запустить второй цикл
     // (autoselect перед новым стартом гасит чужую задачу).
@@ -2477,6 +2519,8 @@ async function init() {
     } catch (e) {
       // недоступность опроса не должна блокировать запуск
     }
+    // прогрев прав - последним: может открыть модалку, остальное уже на экране
+    await warmupPrivileges();
     if (outsideSelect) {
       startOutsideSelect();
     } else if (S.state && S.state.strategy_mode === "auto"

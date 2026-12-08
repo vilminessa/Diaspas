@@ -47,6 +47,20 @@ def test_batparser_output_is_escaped_by_design():
         assert '\\"' in text, "эталон потерял экранирование"
 
 
+def test_winws_pid_stops_at_first_match(monkeypatch):
+    """Снимок не перебирается целиком: нашли winws - дальше не идём."""
+    consumed = []
+
+    def fake_snapshot():
+        for item in [(10, "explorer.exe"), (20, "winws2.exe"), (30, "winws.exe")]:
+            consumed.append(item)
+            yield item
+
+    monkeypatch.setattr(service.win32, "process_snapshot", fake_snapshot)
+    assert service._winws_pid() == 20
+    assert consumed == [(10, "explorer.exe"), (20, "winws2.exe")]
+
+
 def test_winws_command_shape():
     """winws_command: exe в кавычках + аргументы, без \\ в начале."""
     from pathlib import Path as P
