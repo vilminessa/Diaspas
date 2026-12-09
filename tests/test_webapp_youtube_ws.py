@@ -81,6 +81,42 @@ def test_strategies_marks_foreign_release(app, tmp_path):
     assert res["mismatched"] == ["general (OLD).bat"]
 
 
+def test_state_marks_foreign_release(app, tmp_path):
+    """state-событие несёт тот же mismatched, что и strategies().
+
+    renderStrategy пересобирает #strategy-select из state.strategies:
+    без этого списка подпись «не для этой версии» пропадала после первого
+    же state-события до следующего refreshStrategies().
+    """
+    root = make_install(tmp_path / "zap", v2=True)
+    (root / "general (OLD).bat").write_text(
+        'start "s" /min "%BIN%winws.exe" --wf-tcp=80\r\n', encoding="utf-8")
+    app.set_install(root, "settings")
+    st = app.state()
+    assert st["strategies_mismatched"] == ["general (OLD).bat"]
+    assert st["strategies_mismatched"] == app.strategies()["mismatched"], \
+        "подпись не должна зависеть от того, чем отрисован селектор"
+
+
+def test_state_does_not_mark_missing_active_strategy(app, tmp_path, monkeypatch):
+    """Синтетический пункт активной метки не подписывается как чужой.
+
+    list_strategies добавляет стратегию службы, даже если файла нет в
+    папке: это не «не для этой версии», подпись нужна только реальным
+    файлам селектора.
+    """
+    root = make_install(tmp_path / "zap", v2=True)
+    ghost = service.ServiceState(installed=True, running=True,
+                                 start_type="Automatic",
+                                 strategy="general (GHOST)", pid=1,
+                                 binpath="")
+    monkeypatch.setattr(service, "state", lambda log=None: ghost)
+    app.set_install(root, "settings")
+    st = app.state()
+    assert "general (GHOST).bat" in [s["file"] for s in st["strategies"]]
+    assert "general (GHOST).bat" not in st["strategies_mismatched"]
+
+
 def test_set_ws_writes_file_and_reapplies(app, tmp_path, monkeypatch):
     root = make_install(tmp_path / "zap")
     app.set_install(root, "settings")

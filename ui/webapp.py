@@ -324,6 +324,7 @@ class App:
         # пресеты под активную папку: стратегия дефолта зависит от layout
         presets = presets_mod.load_presets(self.zapret_root)
         infos: list[strategies_mod.StrategyInfo] = []
+        mismatched: list[str] = []
         if self.zapret_root is not None:
             try:
                 current = presets_mod.current_preset(
@@ -338,6 +339,20 @@ class App:
             except Exception:  # noqa: BLE001 - список стратегий не валит статус
                 self.log("exception", "список стратегий")
                 infos = []
+            try:
+                # Подпись «не для этой версии» едет вместе со списком:
+                # state-событие пересобирает селектор, и без этих имён
+                # метка пропадала до следующего refreshStrategies().
+                # Только реальные пункты селектора: синтетическая запись
+                # активной метки (файла нет в папке) - не «чужая версия».
+                available = set(presets_mod.available_strategies(
+                    self.zapret_root))
+                layout = installs.detect_layout(self.zapret_root)
+                mismatched = self._mismatched_strategies(
+                    [i.file for i in infos if i.file in available], layout)
+            except Exception:  # noqa: BLE001 - подпись не валит список
+                self.log("exception", "применимость стратегий")
+                mismatched = []
         settings = paths.read_settings()
 
         # Папка релиза и служба - разные сущности: «скачал релиз» ≠
@@ -394,6 +409,9 @@ class App:
             "strategy_mode": strategies_mod.mode(),
             "strategies": [{"file": info.file, "label": info.label,
                             "active": info.active} for info in infos],
+            # те же имена, что strategies()["mismatched"]: подпись в
+            # селекторе не должна зависеть от того, чем он отрисован
+            "strategies_mismatched": mismatched,
             "auto_last_at": autoswitch.last_run(),
             "auto_last_strategy": autoswitch.last_strategy(),
             "auto_cooldown_left": autoswitch.cooldown_left(),
@@ -443,6 +461,20 @@ class App:
         except Exception:  # noqa: BLE001 - метка не должна валить статус
             name = ""
         return paths.strategy_label(name or st.strategy)
+
+    def _mismatched_strategies(self, names: list[str],
+                              info: dict | None = None) -> list[str]:
+        """Стратегии из чужого релиза - им в селекторе подпись.
+
+        Одна проверка на оба пути (``strategies()`` и ``state``): bat из
+        1.x в установке 2.0.0 разбирается, но на чужом winws не запустится.
+        """
+        root = self.zapret_root
+        if root is None:
+            return []
+        info = info if info is not None else installs.detect_layout(root)
+        return [n for n in names
+                if not strategies_mod.applies(root, n, info=info)]
 
     def presets(self) -> list[dict]:
         """Пресеты для GUI: strategy - та, что реально будет поставлена.
@@ -522,8 +554,7 @@ class App:
             "items": items,
             # bat из другого релиза (winws.exe против winws2.exe в папке):
             # окно подписывает пункт в селекторе, а не падает при применении
-            "mismatched": [n for n in items
-                           if not strategies_mod.applies(root, n, info=info)],
+            "mismatched": self._mismatched_strategies(items, info),
             "active_preset": marker,
             "target_preset": target,
             # текущая стратегия активного пресета - что селектор подсветит

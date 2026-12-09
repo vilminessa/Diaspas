@@ -410,16 +410,33 @@ function agoText(epoch) {
 let _selSig = "";
 let _lastSvcStrat = "";
 
+/* Сигнатура списка опций: имена файлов + набор «не для этой версии».
+   Оба пути (API и state) сравнивают одно и то же - иначе смена только
+   mismatched не перерисовывала бы список. */
+function strategySig(names, mismatched) {
+  return (names || []).join("|") + "::" + (mismatched || []).join("|");
+}
+
+/* Пункты селектора стратегий - один рендер для API и state-события.
+   Подпись «не для этой версии» обязана переживать пересоздание списка:
+   state-событие приходит постоянно и раньше стирало её своей сборкой. */
+function fillStrategyOptions(sel, list, mismatched) {
+  const bad = new Set(mismatched || []);
+  sel.innerHTML = list.length
+    ? list.map((s) => `<option value="${escapeHtml(s.file)}">` +
+        `${escapeHtml(s.label)}` +
+        `${bad.has(s.file) ? " — " + escapeHtml(t("msg.not_for_version")) : ""}` +
+        `</option>`).join("")
+    : `<option value="">${escapeHtml(t("msg.no_strategies"))}</option>`;
+}
+
 function renderStrategy(st) {
   const sel = $("#strategy-select");
   const list = st.strategies || [];
-  const sig = list.map((s) => s.file).join("|");
+  const sig = strategySig(list.map((s) => s.file), st.strategies_mismatched);
   if (sig !== _selSig) {
     _selSig = sig;
-    sel.innerHTML = list.length
-      ? list.map((s) => `<option value="${escapeHtml(s.file)}">` +
-                        `${escapeHtml(s.label)}</option>`).join("")
-      : `<option value="">${escapeHtml(t("msg.no_strategies"))}</option>`;
+    fillStrategyOptions(sel, list, st.strategies_mismatched);
   }
   const active = list.find((s) => s.active);
   const svc = active ? active.file : (st.strategy_file || "");
@@ -676,15 +693,13 @@ function renderStrategies(st) {
     $("#strategy-current").textContent = "";
     return;
   }
-  const mismatched = new Set(st.mismatched || []);
-  st.items.forEach((name) => {
-    const opt = document.createElement("option");
-    opt.value = name;
-    // bat из чужого релиза: подпись вместо неожиданной ошибки при применении
-    opt.textContent = labelOf(name) +
-      (mismatched.has(name) ? " — " + t("msg.not_for_version") : "");
-    sel.appendChild(opt);
-  });
+  // bat из чужого релиза: подпись вместо неожиданной ошибки при применении
+  fillStrategyOptions(sel,
+    st.items.map((name) => ({ file: name, label: labelOf(name) })),
+    st.mismatched);
+  // тот же отпечаток, что у renderStrategy: следующее state-событие с тем
+  // же списком не пересоберёт селектор заново
+  _selSig = strategySig(st.items, st.mismatched);
   // подсвечиваем ФАКТИЧЕСКУЮ стратегию службы, а не обещание пресета:
   // иначе кнопка «Применить» висит на пункте, который уже стоит, и
   // «текущая стратегия» выглядит врём

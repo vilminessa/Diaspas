@@ -97,6 +97,20 @@ def test_strategy_select_keeps_user_choice():
     assert "_lastSvcStrat" in INDEX_HTML
 
 
+def test_state_event_keeps_strategy_mismatch_label():
+    """State-событие не теряет подпись «не для этой версии» в селекте.
+
+    Регрессия: renderStrategies подписывал чужой bat, а renderStrategy на
+    каждом state-событии пересоздавал #strategy-select из state.strategies
+    без mismatched - метка пропадала до следующего refreshStrategies().
+    Теперь state несёт strategies_mismatched, а пункты обоих путей рисует
+    одна функция.
+    """
+    assert "st.strategies_mismatched" in INDEX_HTML
+    assert INDEX_HTML.count("fillStrategyOptions(") == 3, \
+        "определение + оба пути (API и state) через общий рендер"
+
+
 def test_log_format_line_matches_file():
     """Строка в окне и строка на диске - один и тот же формат.
 
