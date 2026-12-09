@@ -12,6 +12,7 @@
 """
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -138,6 +139,32 @@ def test_migrate_is_noop_on_clean_settings(isolated, tmp_path):
     assert paths.read_settings()["preset_strategies"] == {}
 
 
+def test_migrate_path_key_to_uid_after_move(isolated, tmp_path):
+    """Старый ключ-путь переезжает под uid и после переноса папки."""
+    root = make_install(tmp_path / "zapret-discord-youtube-1.10.3")
+    entry = installs.register(root)
+    paths.write_settings({"preset_strategies":
+                          {str(root): {"apex_ea": "general (ALT7).bat"}}})
+    moved = tmp_path / "renamed-zapret"
+    root.rename(moved)
+
+    changes = paths.migrate_settings()
+    assert changes
+    stored = paths.read_settings()["preset_strategies"]
+    assert list(stored) == [entry.uid]
+    assert pm.strategy_override("apex_ea", moved) == "general (ALT7).bat"
+
+
+def test_migrate_keeps_unmatched_path_key(isolated, tmp_path):
+    """Чужой ключ (папки нет, в реестре её нет) не трогается и не теряется."""
+    ghost = str(tmp_path / "ghost-install")
+    paths.write_settings({"preset_strategies":
+                          {ghost: {"apex_ea": "general (ALT7).bat"}}})
+    assert paths.migrate_settings() == []
+    stored = paths.read_settings()["preset_strategies"]
+    assert stored[ghost] == {"apex_ea": "general (ALT7).bat"}
+
+
 # -- битый settings.json -----------------------------------------------------
 
 def test_corrupt_settings_is_quarantined_not_forgotten(isolated, tmp_path):
@@ -200,6 +227,157 @@ def test_strategy_cache_reads_legacy_path_key(isolated, tmp_path):
     autoselect.save_best(str(root), "general (ALT9).bat")
     stored = json.loads(cache.read_text(encoding="utf-8"))
     assert str(root) not in stored, "старый ключ по пути должен быть убран"
+
+
+def test_strategy_cache_path_key_follows_install_after_move(isolated, tmp_path):
+    """Старый ключ-путь кэша после переноса папки переезжает под uid."""
+    root = make_install(tmp_path / "zapret-discord-youtube-1.10.3")
+    entry = installs.register(root)
+    cache = isolated / "strategy-cache.json"
+    cache.write_text(json.dumps({str(root): {"strategy": "general (ALT7).bat",
+                                             "checked": 1}}), encoding="utf-8")
+
+    moved = tmp_path / "zapret-moved"
+    root.rename(moved)
+    changes = autoselect.migrate_cache()
+    assert changes
+    stored = json.loads(cache.read_text(encoding="utf-8"))
+    assert str(root) not in stored
+    assert stored[entry.uid]["strategy"] == "general (ALT7).bat"
+    assert autoselect.load_best(str(moved)) == "general (ALT7).bat"
+
+
+def test_strategy_cache_migration_keeps_other_installs(isolated, tmp_path):
+    """Миграция одного пути не путает и не теряет записи других установок."""
+    a = make_install(tmp_path / "zapret-discord-youtube-1.10.3")
+    b = make_install(tmp_path / "zapret-discord-youtube-1.10.2")
+    ea = installs.register(a)
+    eb = installs.register(b)
+    foreign = str(tmp_path / "not-an-install")
+    cache = isolated / "strategy-cache.json"
+    cache.write_text(json.dumps({
+        str(a): {"strategy": "general (ALT7).bat", "checked": 1},
+        eb.uid: {"strategy": "general (ALT11).bat", "checked": 2},
+        foreign: {"strategy": "general.bat", "checked": 3},
+    }), encoding="utf-8")
+
+    moved = tmp_path / "a-moved"
+    a.rename(moved)
+    autoselect.migrate_cache()
+    stored = json.loads(cache.read_text(encoding="utf-8"))
+    assert stored[ea.uid]["strategy"] == "general (ALT7).bat"
+    assert stored[eb.uid]["strategy"] == "general (ALT11).bat"
+    assert stored[foreign]["strategy"] == "general.bat", "чужая запись потеряна"
+    assert autoselect.load_best(str(moved)) == "general (ALT7).bat"
+    assert autoselect.load_best(str(b)) == "general (ALT11).bat"
+
+
+def test_strategy_cache_migration_merges_into_uid_entry(isolated, tmp_path):
+    """Существующая uid-запись не перетирается, недостающие поля - из старой."""
+    root = make_install(tmp_path / "zapret-discord-youtube-1.10.3")
+    entry = installs.register(root)
+    cache = isolated / "strategy-cache.json"
+    cache.write_text(json.dumps({
+        entry.uid: {"strategy": "general (ALT9).bat", "checked": 9},
+        str(root): {"strategy": "general (ALT7).bat", "checked": 1,
+                    "note": "старая"},
+    }), encoding="utf-8")
+
+    autoselect.migrate_cache()
+    stored = json.loads(cache.read_text(encoding="utf-8"))
+    assert set(stored) == {entry.uid}
+    assert stored[entry.uid]["strategy"] == "general (ALT9).bat"
+    assert stored[entry.uid]["checked"] == 9
+    assert stored[entry.uid]["note"] == "старая"
+
+
+def test_strategy_cache_migration_prefers_fresher_entry(isolated, tmp_path):
+    """При конфликте strategy/checked побеждает более свежая запись."""
+    root = make_install(tmp_path / "zapret-discord-youtube-1.10.3")
+    entry = installs.register(root)
+    cache = isolated / "strategy-cache.json"
+    cache.write_text(json.dumps({
+        entry.uid: {"strategy": "general (ALT9).bat", "checked": 1},
+        str(root): {"strategy": "general (ALT7).bat", "checked": 9},
+    }), encoding="utf-8")
+
+    autoselect.migrate_cache()
+    stored = json.loads(cache.read_text(encoding="utf-8"))
+    assert stored[entry.uid]["strategy"] == "general (ALT7).bat"
+    assert stored[entry.uid]["checked"] == 9
+
+
+def test_strategy_cache_migration_is_idempotent(isolated, tmp_path):
+    root = make_install(tmp_path / "zapret-discord-youtube-1.10.3")
+    installs.register(root)
+    cache = isolated / "strategy-cache.json"
+    cache.write_text(json.dumps({str(root): {"strategy": "general (ALT7).bat",
+                                             "checked": 1}}), encoding="utf-8")
+
+    assert autoselect.migrate_cache()
+    after_first = cache.read_bytes()
+    assert autoselect.migrate_cache() == []
+    assert cache.read_bytes() == after_first, "без миграций файл не переписывается"
+
+
+def test_strategy_cache_without_migrations_is_not_rewritten(isolated):
+    cache = isolated / "strategy-cache.json"
+    original = json.dumps({"a1b2c3d4e5f6": {"strategy": "general.bat",
+                                          "checked": 1}})
+    cache.write_text(original, encoding="utf-8")
+    assert autoselect.migrate_cache() == []
+    assert cache.read_text(encoding="utf-8") == original
+
+
+def test_strategy_cache_corrupt_is_left_alone(isolated):
+    cache = isolated / "strategy-cache.json"
+    cache.write_text("{ not json ,,,", encoding="utf-8")
+    assert autoselect.migrate_cache() == []
+    assert cache.read_text(encoding="utf-8") == "{ not json ,,,"
+    assert autoselect.load_best("C:\\z\\x") is None
+
+
+def test_strategy_cache_with_bom_is_read(isolated, tmp_path):
+    """BOM (внешний редактор) - не порча: кэш читается и мигрирует."""
+    root = make_install(tmp_path / "zapret-discord-youtube-1.10.3")
+    entry = installs.register(root)
+    cache = isolated / "strategy-cache.json"
+    cache.write_text("\ufeff" + json.dumps(
+        {str(root): {"strategy": "general (ALT7).bat", "checked": 1}}),
+        encoding="utf-8")
+
+    assert autoselect.migrate_cache()
+    stored = json.loads(cache.read_text(encoding="utf-8-sig"))
+    assert stored[entry.uid]["strategy"] == "general (ALT7).bat"
+
+
+def test_strategy_cache_non_dict_entry_stays(isolated, tmp_path):
+    """Запись-не-словарь под ключом-путём не теряется при миграции соседей."""
+    root = make_install(tmp_path / "zapret-discord-youtube-1.10.3")
+    other = make_install(tmp_path / "zapret-discord-youtube-1.10.2")
+    installs.register(root)
+    entry = installs.register(other)
+    cache = isolated / "strategy-cache.json"
+    cache.write_text(json.dumps({
+        str(root): "не словарь",
+        str(other): {"strategy": "general (ALT2).bat", "checked": 1},
+    }), encoding="utf-8")
+
+    autoselect.migrate_cache()
+    stored = json.loads(cache.read_text(encoding="utf-8"))
+    assert stored[str(root)] == "не словарь"
+    assert stored[entry.uid]["strategy"] == "general (ALT2).bat"
+
+
+def test_strategy_cache_trailing_separator_is_not_a_migration(isolated, tmp_path):
+    """Нормализация пути - не миграция: ключ не переписывается и не логируется."""
+    ghost = str(tmp_path / "ghost-install") + os.sep
+    cache = isolated / "strategy-cache.json"
+    cache.write_text(json.dumps({ghost: {"strategy": "general.bat",
+                                        "checked": 1}}), encoding="utf-8")
+    assert autoselect.migrate_cache() == []
+    stored = json.loads(cache.read_text(encoding="utf-8"))
+    assert ghost in stored
 
 
 # -- единая точка смены установки --------------------------------------------

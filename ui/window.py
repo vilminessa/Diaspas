@@ -42,6 +42,8 @@ class App(tk.Tk):
         # (иначе выбор пользователя прочитался бы как «дефолт»)
         for change in paths.migrate_settings():
             dlog.info(f"настройки обновлены: {change}")
+        for change in autoselect.migrate_cache():
+            dlog.info(f"кэш подбора обновлён: {change}")
         self._zapret_root: Path | None = paths.zapret_dir_from_settings()
         self._last_ab: dict | None = None
         self._last_select: dict | None = None

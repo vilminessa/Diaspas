@@ -94,6 +94,8 @@ class App:
         # иначе выбор пользователя прочитался бы как «дефолт».
         for change in paths.migrate_settings():
             self.log("info", f"настройки обновлены: {change}")
+        for change in autoselect.migrate_cache():
+            self.log("info", f"кэш подбора обновлён: {change}")
         self.last_probes: dict | None = None
         self._select_running = False
         self._auto_running = False
