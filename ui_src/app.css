@@ -428,6 +428,10 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
   font-size: 12.5px;
 }
 .statusbar .right { margin-left: auto; max-width: 55vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* основной текст статуса: длинный итог диагностики обрезается, а не
+   расползается по строке; пока идёт операция - цветом акцента */
+#statusbar-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#statusbar-text.busy { color: var(--accent); }
 /* подпись сборки: тег релиза/беты или «unreleased» для локальной сборки */
 .statusbar .ver { color: var(--faint); white-space: nowrap; }
 .statusbar .ver.beta { color: var(--warn); }

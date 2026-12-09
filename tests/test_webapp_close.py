@@ -11,6 +11,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from core import autoselect, paths, service  # noqa: E402
+from core import tray as tray_mod  # noqa: E402
+from core import win32  # noqa: E402
 from ui.webapp import App  # noqa: E402
 
 
@@ -253,4 +255,202 @@ def test_on_closing_confirmed_skips_dialog(tmp_path, monkeypatch):
     app._auto_running = True
     app._close_confirmed = True
     assert app.on_closing() is None
+    assert app._running is False
+
+
+# -- on_closing: трей скрывает окно вместо выхода ---------------------------
+
+class FakeTray:
+    """Мини-трей: on_closing проверяет живость окна (hwnd + IsWindow)."""
+
+    def __init__(self, hwnd=12345):
+        self.hwnd = hwnd
+        self.quit_called = False
+
+    def update(self):
+        pass
+
+    def quit(self):
+        self.quit_called = True
+
+
+class FakeUser32:
+    """user32 с управляемым IsWindow: hwnd сам по себе не значит «жив»."""
+
+    def __init__(self, alive=True):
+        self.alive = alive
+
+    def IsWindow(self, hwnd):
+        return self.alive
+
+
+class FakeWindow:
+    """Окно pywebview: destroy() повторно шлёт events.closing -> on_closing."""
+
+    def __init__(self, app):
+        self.app = app
+        self.closing_results = []
+
+    def destroy(self):
+        self.closing_results.append(self.app.on_closing())
+
+
+def test_on_closing_tray_hides_window(tmp_path, monkeypatch):
+    """Трей активен: крестик прячет окно в трей, приложение остаётся жить.
+
+    Busy не мешает: трей важнее диалога авто/перебора.
+    """
+    app, _ = make_app(tmp_path, monkeypatch)
+    app.tray = FakeTray()
+    app._auto_running = True
+    monkeypatch.setattr(win32, "user32", FakeUser32(alive=True))
+    hidden = []
+    monkeypatch.setattr(app, "hide_window",
+                        lambda: hidden.append(1) or {"ok": True})
+    assert app.on_closing() is False, "закрытие отменяется"
+    assert hidden == [1], "окно скрыто через hide_window"
+    assert app._running is True, "скрытое окно живёт, память освобождает выход"
+
+
+def test_on_closing_tray_hide_resets_pending_dialog(tmp_path, monkeypatch):
+    """Скрытие сбрасывает ожидание ответа: после выключения трея первый X
+    не закрывает принудительно по старой метке."""
+    app, _ = make_app(tmp_path, monkeypatch)
+    app.tray = FakeTray()
+    app._auto_running = True
+    app._close_asked_at = 100.0       # диалог показан, JS не ответил
+    monkeypatch.setattr(win32, "user32", FakeUser32(alive=True))
+    monkeypatch.setattr(app, "hide_window", lambda: {"ok": True})
+    assert app.on_closing() is False
+    assert app._close_asked_at is None, "метка не должна пережить скрытие"
+
+
+def test_on_closing_tray_without_icon_closes(tmp_path, monkeypatch):
+    """Трей есть, но иконка не поднята - прежнее штатное закрытие."""
+    app, _ = make_app(tmp_path, monkeypatch)
+    app.tray = FakeTray(hwnd=None)
+    hidden = []
+    monkeypatch.setattr(app, "hide_window",
+                        lambda: hidden.append(1) or {"ok": True})
+    assert app.on_closing() is None
+    assert hidden == []
+    assert app._running is False
+
+
+def test_on_closing_confirmed_ignores_tray(tmp_path, monkeypatch):
+    """Подтверждённый выход из трея важнее трей-скрытия."""
+    app, _ = make_app(tmp_path, monkeypatch)
+    app.tray = FakeTray()
+    app._close_confirmed = True
+    hidden = []
+    monkeypatch.setattr(app, "hide_window",
+                        lambda: hidden.append(1) or {"ok": True})
+    assert app.on_closing() is None
+    assert hidden == [], "подтверждённый выход не прячется обратно в трей"
+    assert app._running is False
+
+
+def test_on_closing_stale_tray_hwnd_closes(tmp_path, monkeypatch):
+    """hwnd остался после quit(), но окна иконки нет - обычное закрытие."""
+    app, _ = make_app(tmp_path, monkeypatch)
+    app.tray = FakeTray()
+    monkeypatch.setattr(win32, "user32", FakeUser32(alive=False))
+    hidden = []
+    monkeypatch.setattr(app, "hide_window",
+                        lambda: hidden.append(1) or {"ok": True})
+    assert app.on_closing() is None, "мёртвая иконка не отменяет закрытие"
+    assert hidden == [], "hide_window не зовём"
+    assert app._running is False
+
+
+def test_on_closing_tray_hide_failure_continues_closing(tmp_path, monkeypatch):
+    """Скрыть не удалось - warning и обычное закрытие, крестик работает."""
+    app, _ = make_app(tmp_path, monkeypatch)
+    app.tray = FakeTray()
+    monkeypatch.setattr(win32, "user32", FakeUser32(alive=True))
+    monkeypatch.setattr(app, "hide_window",
+                        lambda: {"ok": False, "error": "нет окна"})
+    logged = []
+    monkeypatch.setattr(app, "log",
+                        lambda level, text: logged.append((level, text)))
+    assert app.on_closing() is None, "отказ скрытия не блокирует закрытие"
+    assert app._running is False, "опрос погашен - приложение закрывается"
+    assert logged and logged[0][0] == "warning", "отказ скрытия в журнале"
+
+
+# -- destroy() повторно шлёт closing: выход не отменяется трей-скрытием ------
+
+def test_exit_app_destroy_does_not_hide_in_tray(tmp_path, monkeypatch):
+    """Выход из трея: destroy() -> on_closing не прячет окно обратно."""
+    app, _ = make_app(tmp_path, monkeypatch)
+    app.tray = FakeTray()
+    monkeypatch.setattr(win32, "user32", FakeUser32(alive=True))
+    hidden = []
+    monkeypatch.setattr(app, "hide_window",
+                        lambda: hidden.append(1) or {"ok": True})
+    win = FakeWindow(app)
+    app.window = win
+    res = app.exit_app()
+    assert res == {"ok": True}
+    assert app.tray.quit_called is True
+    assert win.closing_results == [None], "on_closing пропустил закрытие"
+    assert hidden == [], "подтверждённый выход не прячется в трей"
+    assert app._running is False
+
+
+def test_exit_app_cancel_does_not_confirm(tmp_path, monkeypatch):
+    """Отмена подтверждения: флаг не ставится, окно не уничтожается."""
+    app, _ = make_app(tmp_path, monkeypatch, running=True)
+    monkeypatch.setattr(tray_mod, "confirm", lambda *_a: False)
+    app.tray = FakeTray()
+    win = FakeWindow(app)
+    app.window = win
+    res = app.exit_app()
+    assert res.get("cancelled") is True
+    assert app._close_confirmed is False
+    assert win.closing_results == [], "destroy не вызывался"
+    assert app.tray.quit_called is False
+
+
+def test_exit_app_interrupts_running_select(tmp_path, monkeypatch):
+    """«Выход» из трея при живом переборе: отмена, добивка, возврат службы."""
+    app, _ = make_app(tmp_path, monkeypatch, was_running=True)
+    app.tray = FakeTray()
+    app._select_running = True
+    cancelled = []
+    monkeypatch.setattr(autoselect, "cancel", lambda: cancelled.append(1))
+    # is_active всегда True: while упирается в deadline, добивка обязательна
+    monkeypatch.setattr(autoselect, "is_active", lambda timeout=8.0: True)
+    stopped = []
+    monkeypatch.setattr(autoselect, "stop_task", lambda: stopped.append(1))
+    started = []
+    monkeypatch.setattr(service, "start",
+                        lambda log=None: started.append(1) or {"ok": True})
+    ticks = iter([1000.0, 1000.0, 1100.0])
+    monkeypatch.setattr("ui.webapp.time.time", lambda: next(ticks))
+    monkeypatch.setattr("ui.webapp.time.sleep", lambda _s: None)
+    win = FakeWindow(app)
+    app.window = win
+    res = app.exit_app()
+    assert res == {"ok": True}
+    assert cancelled == [1], "перебор отменён"
+    assert stopped == [1], "зависшую задачу добили"
+    assert started == [1], "служба возвращена после прерывания"
+    assert app.tray.quit_called is True
+    assert win.closing_results == [None], "окно закрыто"
+
+
+def test_close_for_restart_destroy_does_not_hide_in_tray(tmp_path, monkeypatch):
+    """Самообновление: destroy() закрывает окно, а не прячет в трей."""
+    app, _ = make_app(tmp_path, monkeypatch)
+    app.tray = FakeTray()
+    monkeypatch.setattr(win32, "user32", FakeUser32(alive=True))
+    hidden = []
+    monkeypatch.setattr(app, "hide_window",
+                        lambda: hidden.append(1) or {"ok": True})
+    win = FakeWindow(app)
+    app.window = win
+    app._close_for_restart()
+    assert win.closing_results == [None], "on_closing пропустил закрытие"
+    assert hidden == [], "после обновления окно не прячется в трей"
     assert app._running is False

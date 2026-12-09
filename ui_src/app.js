@@ -80,7 +80,11 @@ async function rerenderAll() {
   }
   if (S.releaseRepos) safe(() => renderReleaseTable(currentRepo()));
   if (!S.busy) {
-    safe(() => { $("#statusbar-text").textContent = t("msg.ready"); });
+    // итог прошлой операции перерисовывается на новом языке, а не стирается
+    safe(() => {
+      $("#statusbar-text").textContent =
+        _statusSummary ? _statusSummary() : t("msg.ready");
+    });
   }
   for (const fn of [refreshStrategies, refreshVersions, refreshHistory,
                     refreshUserGroups]) {
@@ -210,13 +214,32 @@ function promptBox(title, body, value = "") {
   });
 }
 
+/* Статус-бар: ход операции и краткий итог.
+   setBusy показывает текущую операцию (спиннер + текст) и снимает её по
+   завершении; итог (setStatusSummary) держится до следующей busy-операции -
+   мгновенное «готов» из finally его не перетирает.
+   Фоновые события (state/log) #statusbar-text не трогают: журнал пишет
+   только в #statusbar-last. */
+let _statusSummary = null;
+
+function setStatusSummary(fn) {
+  _statusSummary = fn;
+  $("#statusbar-text").textContent = fn();
+}
+
 function setBusy(busy, label) {
   S.busy = busy;
   $("#busy-ind").classList.toggle("hidden", !busy);
   // «Отменить» доступна пока операция идёт: отказ от долгой закачки -
   // нормальное действие, а не ошибка
   $("#btn-cancel-op").classList.toggle("hidden", !busy);
-  if (label !== undefined) $("#statusbar-text").textContent = tx(label);
+  // новое действие начинает новый ход: прошлый итог снимается
+  if (busy) _statusSummary = null;
+  $("#statusbar-text").classList.toggle("busy", !!busy);
+  // итог не перетирается завершением операции («готов»)
+  if (label !== undefined && !(!busy && _statusSummary)) {
+    $("#statusbar-text").textContent = tx(label);
+  }
   // блокировка действий: пока занято, кнопки не дёргают
   document.querySelectorAll(".tab, #preset-grid button, .card .btn, .card select")
     .forEach((b) => { b.disabled = busy; });
@@ -1674,20 +1697,22 @@ function renderProbes(report) {
 }
 
 async function runProbes() {
-  if (S.busy) return;
+  if (S.busy) return null;
   setBusy(true, t("msg.probes.running"));
   let report = null;
   try {
     report = await api().probes_run();
     renderProbes(report);
-    $("#statusbar-text").textContent =
-      t("msg.probes.result", { count: report.count, total: report.total });
+    // итог остаётся в статус-баре до следующей busy-операции
+    setStatusSummary(() => t("msg.probes.result",
+      { count: report.count, total: report.total }));
   } catch (e) {
     toast(t("err.probes_prefix") + e, "err");
   } finally {
     setBusy(false, t("msg.ready"));
     await refreshHistory();
   }
+  return report;
 }
 
 /* ── диагноз одной кнопкой ─────────────────────────────────────────── */
@@ -1711,6 +1736,8 @@ async function runDiagnose() {
     // сирота: служба остановлена, но winws жив - даём кнопку зачистки
     $("#orphan-row").classList.toggle("hidden", res.kind !== "orphan");
     toast(res.title, res.kind === "ok" ? "ok" : "err");
+    // вердикт остаётся в статус-баре до следующей busy-операции
+    setStatusSummary(() => tx(res.title));
   } catch (e) {
     toast(t("err.diag_prefix") + e, "err");
   } finally {
@@ -2363,7 +2390,16 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#btn-cancel-op").onclick = cancelOperation;
   $("#btn-pick-dir").onclick = pickDir;
   $("#btn-install").onclick = installRelease;
-  $("#btn-quick-probe").onclick = () => { switchTab("diagnostics"); runProbes(); };
+  // пробы прямо здесь: чипы карточки обновляет событие probes, итог
+  // дублируется тостом и статус-баром - без ухода на «Диагностику»
+  $("#btn-quick-probe").onclick = async () => {
+    const report = await runProbes();
+    if (report) {
+      toast(t("msg.probes.result",
+              { count: report.count, total: report.total }),
+            report.state === "full" ? "ok" : "");
+    }
+  };
   $("#btn-probe").onclick = runProbes;
   $("#btn-diagnose").onclick = runDiagnose;
   $("#btn-kill-orphan").onclick = async () => {

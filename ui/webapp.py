@@ -986,6 +986,10 @@ class App:
     def _close_for_restart(self) -> None:
         try:
             if self.window is not None:
+                # destroy() повторно шлёт events.closing (pywebview): после
+                # самообновления окно должно закрыться, а не спрятаться в
+                # трей - иначе babysitter не запустит новую сборку
+                self._close_confirmed = True
                 self.window.destroy()
         except Exception:  # noqa: BLE001 - окно могло закрыться само
             self.log("exception", "закрытие окна после обновления")
@@ -1588,6 +1592,14 @@ class App:
         self.log("info", "выход из трея: закрытие приложения")
         if self.tray:
             self.tray.quit()
+        # destroy() повторно шлёт events.closing (pywebview): без флага
+        # on_closing снова спрятал бы окно в трей, и процесс не завершился бы
+        self._close_confirmed = True
+        if (self._auto_running or self._select_running
+                or autoselect.is_active(timeout=3)):
+            # «Выход» из трея заменяет close_answer("close"): диалога нет,
+            # но перебор и службу бросать нельзя - прерываем и возвращаем
+            self._interrupt_background()
         if self.window is not None:
             try:
                 self.window.destroy()   # пустой список окон -> Application.Exit
@@ -1602,8 +1614,25 @@ class App:
             except Exception:  # noqa: BLE001
                 self.log("exception", "обновление трея")
 
+    def _tray_alive(self) -> bool:
+        """Иконка трея действительно жива.
+
+        self.tray.hwnd не отражает живость: tray._hwnd не обнуляется после
+        quit(). Спрашиваем у Windows, существует ли ещё окно иконки.
+        """
+        return bool(self.tray and self.tray.hwnd
+                    and win32.user32.IsWindow(self.tray.hwnd))
+
     def on_closing(self):
         """Закрытие окна (handler events.closing): None = закрыть, False = отменить.
+
+        Приоритеты: подтверждённый выход -> трей-скрытие -> диалог
+        авто/перебора -> закрытие.
+
+        Трей включён и иконка жива - окно скрывается, а не закрывается
+        (и во время авто/перебора: скрытие ничего не прерывает, «Выход» из
+        трея - отдельный путь). Скрыть не удалось - продолжаем обычное
+        закрытие: иначе крестик не закрывал бы окно.
 
         Пока авто/перебор живы (включая перебор без окна) - спрашиваем:
         событие close_confirm -> модалка в окне, выбор приходит через
@@ -1615,6 +1644,17 @@ class App:
         if self._close_confirmed:
             self.stop()
             return None
+        if tray.enabled() and self._tray_alive():
+            res = self.hide_window()
+            if res.get("ok"):
+                # неотвеченный диалог больше не ждём: после выключения трея
+                # первый же X не должен закрывать принудительно по старой
+                # метке
+                self._close_asked_at = None
+                return False
+            self.log("warning",
+                     "закрытие окна: скрыть в трей не удалось - продолжаю "
+                     f"закрытие: {res.get('error') or 'неизвестно'}")
         busy = (self._auto_running or self._select_running
                 or autoselect.is_active(timeout=3.0))
         if not busy:
@@ -1636,27 +1676,16 @@ class App:
                 "external": not (self._auto_running or self._select_running)})
         return False
 
-    def close_answer(self, action: str) -> dict:
-        """Выбор в диалоге закрытия окна (см. on_closing): close/tray/cancel.
+    def _interrupt_background(self) -> None:
+        """Прервать автоподбор/перебор перед выходом и вернуть службу.
 
-        «close» - прервать автоподбор/перебор и выйти чисто: cancel.flag
-        останавливает селектор между стратегиями, у его потребителя
-        (_wait_result) службу возвращает finally с restore=was_running.
-        Если потребитель не отреагировал - задачу добиваем сами и службу
-        поднимаем вручную (только если до перебора она работала).
+        cancel.flag останавливает селектор между стратегиями; потребитель
+        (_wait_result) в своём finally сам возвращает службу с
+        restore=was_running. Если потребитель не отреагировал за отведённое
+        время - задачу добиваем и службу поднимаем вручную (только если до
+        перебора она работала). Общий путь для close_answer("close") и
+        exit_app: «Выход» из трея при живом переборе заменяет диалог.
         """
-        action = str(action or "")
-        if action == "cancel":
-            self._close_asked_at = None   # диалог закрыт - окно живо
-            self.log("info", "закрытие окна отменено пользователем")
-            return {"ok": True, "action": "cancel"}
-        if action == "tray":
-            self._close_asked_at = None
-            self.log("info", "закрытие окна: в трей, автоцикл доработает")
-            return self.hide_window()
-        if action != "close":
-            return {"ok": False, "error": f"неизвестный выбор {action!r}"}
-
         was_running = autoselect.last_was_running()
         self.log("info", "закрытие окна: прерываю автоподбор/перебор")
         autoselect.cancel()
@@ -1680,6 +1709,30 @@ class App:
             self.log("info", "закрытие: возвращаю службу после "
                              "прерванного перебора")
             service.start(log=self.log)
+
+    def close_answer(self, action: str) -> dict:
+        """Выбор в диалоге закрытия окна (см. on_closing): close/tray/cancel.
+
+        «close» - прервать автоподбор/перебор и выйти чисто (см.
+        _interrupt_background): cancel.flag останавливает селектор между
+        стратегиями, у его потребителя (_wait_result) службу возвращает
+        finally с restore=was_running. Если потребитель не отреагировал -
+        задачу добиваем сами и службу поднимаем вручную (только если до
+        перебора она работала).
+        """
+        action = str(action or "")
+        if action == "cancel":
+            self._close_asked_at = None   # диалог закрыт - окно живо
+            self.log("info", "закрытие окна отменено пользователем")
+            return {"ok": True, "action": "cancel"}
+        if action == "tray":
+            self._close_asked_at = None
+            self.log("info", "закрытие окна: в трей, автоцикл доработает")
+            return self.hide_window()
+        if action != "close":
+            return {"ok": False, "error": f"неизвестный выбор {action!r}"}
+
+        self._interrupt_background()
         self._close_confirmed = True
         self.stop()
         if self.window is not None:
