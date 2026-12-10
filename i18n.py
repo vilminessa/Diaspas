@@ -204,6 +204,10 @@ RU: dict[str, str] = {
     "ui.btn.remove_group": "Удалить группу",
     "ui.field.level": "уровень",
     "ui.log.all": "все",
+    "ui.log.export": "Экспорт…",
+    "ui.log.export_hint": "Журнал с учётом фильтра + снимок состояния "
+                          "(версия, пресет, служба, установка, настройки) "
+                          "в JSON-файл.",
     "ui.btn.open_file": "Открыть файл",
     "ui.tg.title": "TgWsProxy — локальный прокси Telegram",
     "ui.tg.address": "Адрес",
@@ -602,6 +606,8 @@ RU: dict[str, str] = {
     "ui.bundle.export_title": "Экспорт связки",
     "ui.bundle.export_body": "Сохраните текст:",
     "err.export_error": "Ошибка экспорта: ",
+    "msg.log.exported": "Журнал сохранён: {path}",
+    "msg.log.export_cancelled": "Экспорт отменён",
     "msg.cancel.asked": "отмена запрошена — дождитесь точки остановки",
     "msg.cancel.nothing": "сейчас нет операции, которую можно отменить",
     "err.cancel_error": "Ошибка отмены: ",
@@ -820,6 +826,10 @@ EN: dict[str, str] = {
     "ui.btn.remove_group": "Remove group",
     "ui.field.level": "level",
     "ui.log.all": "all",
+    "ui.log.export": "Export…",
+    "ui.log.export_hint": "Journal as filtered + state snapshot "
+                          "(version, preset, service, install, settings) "
+                          "to a JSON file.",
     "ui.btn.open_file": "Open file",
     "ui.tg.title": "TgWsProxy — local Telegram proxy",
     "ui.tg.address": "Address",
@@ -1218,6 +1228,8 @@ EN: dict[str, str] = {
     "ui.bundle.export_title": "Export bundle",
     "ui.bundle.export_body": "Keep the text:",
     "err.export_error": "Export error: ",
+    "msg.log.exported": "Journal saved: {path}",
+    "msg.log.export_cancelled": "Export cancelled",
     "msg.cancel.asked": "cancel requested — wait for the stop point",
     "msg.cancel.nothing": "no operation to cancel right now",
     "err.cancel_error": "Cancel error: ",

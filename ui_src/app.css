@@ -414,6 +414,7 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
 .log-line .lvl-info { color: var(--muted); }
 .log-line .lvl-warning { color: var(--warn); }
 .log-line .lvl-error { color: var(--err); }
+.log-line .lvl-exception { color: var(--err); }
 .log-line .lvl-old { color: var(--faint); }
 
 /* ── статус-бар ────────────────────────────────────────────── */

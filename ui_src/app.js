@@ -2113,11 +2113,23 @@ const LOG_KEEP = 3000;   // строк держим в S.logs (копирова�
 const LOG_WINDOW = 500;  // из них последних N рендерим в DOM
 
 function pushLog(entry) {
-  // entry: строка формата "YYYY-MM-DD HH:MM:SS [level] text"
+  // entry: строка формата "YYYY-MM-DD HH:MM:SS [level] text"; многострочная
+  // запись (traceback) приходит одной строкой с \n внутри
   const m = entry.match(/^\S+ \S+ \[(\w+)\] ([\s\S]*)$/);
-  const level = m ? m[1] : "info";
-  const text = m ? m[2] : entry;
-  S.logs.push({ level, text, raw: entry });
+  if (!m) {
+    // продолжение предыдущей записи (хвост файла читается физическими
+    // строками): уровень наследуется, а не становится info - иначе фильтр
+    // error терял бы тело traceback'а, а info показывал бы его отдельно
+    const prev = S.logs[S.logs.length - 1];
+    if (prev) {
+      prev.raw += "\n" + entry;
+      prev.text += "\n" + entry;
+      return;
+    }
+    S.logs.push({ level: "info", text: entry, raw: entry });
+    return;
+  }
+  S.logs.push({ level: m[1], text: m[2], raw: entry });
 }
 
 function trimLogs() {
@@ -2146,10 +2158,20 @@ function appendLogs(lines) {
   scheduleLogRender();
 }
 
+/* Строка под фильтр вкладки: exception - ошибка с traceback'ом, поэтому
+   видна и под «error» (отдельного пункта селекта для неё нет). */
+function logMatches(entry, filter) {
+  if (!filter || filter === "all") return true;
+  if (filter === "error") {
+    return entry.level === "error" || entry.level === "exception";
+  }
+  return entry.level === filter;
+}
+
 function renderLog() {
   const view = $("#log-view");
   const f = S.logFilter;
-  const lines = S.logs.filter((l) => f === "all" || l.level === f);
+  const lines = S.logs.filter((l) => logMatches(l, f));
   // в DOM - только хвост окна: старые строки остаются в S.logs (копирование,
   // фильтр), но не висят в разметке
   const shown = lines.length > LOG_WINDOW ? lines.slice(-LOG_WINDOW) : lines;
@@ -2499,6 +2521,29 @@ document.addEventListener("DOMContentLoaded", () => {
     catch { toast(t("msg.copy_failed"), "err"); }
   };
   $("#btn-log-open").onclick = () => api().open_log();
+  // Экспорт: журнал под текущим фильтром + снимок состояния в JSON.
+  // Путь выбирает диалог сохранения; без окна Python пишет рядом с журналом.
+  // Кнопка гаснет на время вызова: второй клик не плодит файлы.
+  $("#btn-log-export").onclick = async (ev) => {
+    const btn = ev.currentTarget;
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const res = await api().export_log(S.logFilter);
+      if (res && res.ok) {
+        toast(t("msg.log.exported", { path: res.path }), "ok");
+      } else if (res && res.cancelled) {
+        toast(t("msg.log.export_cancelled"), "");
+      } else {
+        toast(t("err.export_prefix") +
+              ((res && res.error) || t("msg.cant")), "err");
+      }
+    } catch (e) {
+      toast(t("err.export_error") + e, "err");
+    } finally {
+      btn.disabled = false;
+    }
+  };
 
   // подписки на события Python
   window.diaspas.on("log", (line) => appendLog(line));
