@@ -1,0 +1,1676 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diaspas · неоморфный макет интерфейса</title>
+<style>
+/* ══════════════════════════════════════════════════════════════
+   Diaspas · neomorphism study
+   Палитра и типографика тёмной темы взяты из ui_src/app.css.
+   Светлая тема - производная тех же токенов: акцент сохранён,
+   текстовые цвета затемнены для контраста на светлой поверхности.
+   ══════════════════════════════════════════════════════════════ */
+
+:root {
+  color-scheme: dark;
+
+  /* ── палитра ui_src/app.css ───────────────────────────────── */
+  --bg: #12161c;
+  --surface: #1a2029;
+  --widget: #232b36;
+  --widget-hover: #2b3542;
+  --border: #2e3743;
+  --border-strong: #3a4553;
+
+  --text: #dde4ec;
+  --muted: #8a94a3;
+  --faint: #5c6675;
+
+  --accent: #4da3ff;
+  --accent-soft: rgba(77, 163, 255, 0.14);
+
+  --ok: #3fbf6b;
+  --warn: #ffb454;
+  --err: #e0554f;
+
+  --radius: 10px;
+  --radius-s: 6px;
+  --gap: 12px;
+
+  --font: system-ui, "Segoe UI", -apple-system, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  /* ── неоморфные слои (только из палитры выше) ─────────────── */
+  --surface-hi: #1f2732;
+  --surface-lo: #171d25;
+  --well: #0e1216;
+  --line: rgba(221, 228, 236, 0.075);
+  --shadow-dark: rgba(3, 6, 10, 0.72);
+  --shadow-light: rgba(66, 82, 104, 0.32);
+  --accent-hi: #6cb6ff;
+  --accent-lo: #3c91ea;
+  --accent-ink: #071018;
+  --accent-glow: rgba(77, 163, 255, 0.28);
+  --ok-soft: rgba(63, 191, 107, 0.12);
+  --warn-soft: rgba(255, 180, 84, 0.12);
+  --err-soft: rgba(224, 85, 79, 0.12);
+
+  --raised: 10px 10px 24px var(--shadow-dark), -8px -8px 20px var(--shadow-light);
+  --raised-sm: 5px 5px 12px var(--shadow-dark), -4px -4px 10px var(--shadow-light);
+  --inset: inset 4px 4px 9px var(--shadow-dark), inset -3px -3px 8px var(--shadow-light);
+  --inset-soft: inset 3px 3px 7px var(--shadow-dark), inset -2px -2px 6px var(--shadow-light);
+}
+
+html[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #e7ecf2;
+  --surface: #edf1f6;
+  --widget: #e4eaf1;
+  --widget-hover: #dce4ed;
+  --border: #d3dbe5;
+  --border-strong: #c6d0dc;
+
+  --text: #26313e;
+  --muted: #617082;
+  --faint: #8b98a8;
+
+  --accent: #2f7fcf;
+  --accent-soft: rgba(77, 163, 255, 0.16);
+
+  --ok: #238a4c;
+  --warn: #a7650b;
+  --err: #bb3e39;
+
+  --surface-hi: #f5f8fb;
+  --surface-lo: #e2e8f0;
+  --well: #dfe6ee;
+  --line: rgba(38, 49, 62, 0.085);
+  --shadow-dark: rgba(163, 177, 198, 0.58);
+  --shadow-light: rgba(255, 255, 255, 0.95);
+  --accent-hi: #5da7ea;
+  --accent-lo: #2c78c4;
+  --accent-ink: #ffffff;
+  --accent-glow: rgba(47, 127, 207, 0.2);
+  --ok-soft: rgba(35, 138, 76, 0.1);
+  --warn-soft: rgba(167, 101, 11, 0.1);
+  --err-soft: rgba(187, 62, 57, 0.1);
+
+  --raised: 10px 10px 22px var(--shadow-dark), -8px -8px 18px var(--shadow-light);
+  --raised-sm: 5px 5px 11px var(--shadow-dark), -4px -4px 9px var(--shadow-light);
+  --inset: inset 4px 4px 8px var(--shadow-dark), inset -3px -3px 7px var(--shadow-light);
+  --inset-soft: inset 3px 3px 6px var(--shadow-dark), inset -2px -2px 5px var(--shadow-light);
+}
+
+*,
+*::before,
+*::after { box-sizing: border-box; }
+
+html { min-width: 320px; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at 8% 0%, var(--accent-soft), transparent 32rem),
+    radial-gradient(circle at 100% 12%, rgba(255, 180, 84, 0.045), transparent 26rem),
+    var(--bg);
+  color: var(--text);
+  font: 14px/1.45 var(--font);
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+button,
+input,
+select,
+textarea { font: inherit; }
+
+button { color: inherit; }
+
+h1, h2, h3, p { margin: 0; }
+
+code {
+  font: 0.92em var(--mono);
+  color: var(--accent);
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--accent-soft);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.muted { color: var(--muted); }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.accent { color: var(--accent); }
+
+.eyebrow {
+  color: var(--muted);
+  font: 600 10.5px/1.2 var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+/* ═══ обвязка макета ═══════════════════════════════════════════ */
+
+.mock-head {
+  width: min(1480px, calc(100% - 48px));
+  margin: 0 auto;
+  padding: 28px 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.mock-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.mock-brand .brand-mark {
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 15px;
+  color: var(--accent);
+  background: linear-gradient(145deg, var(--surface-hi), var(--surface-lo));
+  box-shadow: var(--raised-sm);
+  font-size: 21px;
+}
+
+.mock-brand h1 {
+  margin-top: 3px;
+  font-size: clamp(18px, 2.2vw, 25px);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.theme-switch {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--inset-soft);
+}
+
+.theme-btn {
+  appearance: none;
+  border: 0;
+  cursor: pointer;
+  padding: 8px 15px;
+  border-radius: 999px;
+  color: var(--muted);
+  background: transparent;
+  font: 600 12px var(--font);
+  transition: color 140ms ease, background 140ms ease, box-shadow 140ms ease;
+}
+
+.theme-btn:hover { color: var(--text); }
+
+.theme-btn.active {
+  color: var(--text);
+  background: linear-gradient(145deg, var(--surface-hi), var(--surface-lo));
+  box-shadow: var(--raised-sm);
+}
+
+.board {
+  width: min(1480px, calc(100% - 48px));
+  margin: 0 auto;
+  padding: 22px 0 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.intro {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 28px;
+  padding: clamp(22px, 3vw, 34px);
+  border: 1px solid var(--line);
+  border-radius: 26px;
+  background: linear-gradient(145deg, var(--surface-hi), var(--surface-lo));
+  box-shadow: var(--raised);
+}
+
+.intro::after {
+  content: "";
+  position: absolute;
+  width: 280px;
+  height: 280px;
+  right: -100px;
+  bottom: -160px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--accent-soft), transparent 70%);
+  pointer-events: none;
+}
+
+.intro-copy {
+  position: relative;
+  z-index: 1;
+  max-width: 780px;
+}
+
+.intro h2 {
+  margin: 8px 0 10px;
+  font-size: clamp(24px, 4vw, 43px);
+  line-height: 1.03;
+  letter-spacing: -0.035em;
+}
+
+.lead {
+  max-width: 68ch;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.intro-mark {
+  position: relative;
+  z-index: 1;
+  width: 150px;
+  height: 150px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid var(--line);
+  border-radius: 44px;
+  color: var(--accent);
+  background: linear-gradient(145deg, var(--surface-hi), var(--surface-lo));
+  box-shadow: var(--raised);
+}
+
+.intro-mark span {
+  font-size: 50px;
+  line-height: 1;
+  text-shadow: 0 0 24px var(--accent-glow);
+}
+
+.intro-mark small {
+  color: var(--faint);
+  font: italic 11px var(--font);
+  letter-spacing: 0.08em;
+}
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.chip-row.tight { margin-top: 0; }
+
+.small-row { font-size: 10.5px; }
+
+.tiny { font-size: 10.5px; }
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(340px, 0.85fr);
+  gap: 22px;
+  align-items: start;
+}
+
+/* ═══ общие неоморфные поверхности ════════════════════════════ */
+
+.app-window,
+.card,
+.preset-card,
+.toast,
+.modal-box {
+  border: 1px solid var(--line);
+  background: linear-gradient(145deg, var(--surface-hi), var(--surface-lo));
+}
+
+.card {
+  padding: 16px;
+  border-radius: 18px;
+  box-shadow: var(--raised-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.caption {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+/* ═══ кнопки ══════════════════════════════════════════════════ */
+
+.btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 7px 13px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  cursor: pointer;
+  color: var(--text);
+  background: linear-gradient(145deg, var(--widget), var(--surface));
+  box-shadow: var(--raised-sm);
+  font: 600 12.5px/1.2 var(--font);
+  white-space: nowrap;
+  transition: color 140ms ease, background 140ms ease, box-shadow 140ms ease, transform 100ms ease;
+}
+
+.btn:hover:not(:disabled) {
+  color: var(--accent);
+  background: linear-gradient(145deg, var(--widget-hover), var(--surface));
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: var(--inset-soft);
+}
+
+.btn.primary {
+  color: var(--accent-ink);
+  border-color: transparent;
+  background: linear-gradient(145deg, var(--accent-hi), var(--accent-lo));
+  box-shadow: var(--raised-sm), 0 0 16px var(--accent-glow);
+}
+
+.btn.primary:hover:not(:disabled) {
+  color: var(--accent-ink);
+  filter: brightness(1.06);
+}
+
+.btn.danger {
+  color: var(--err);
+  background: linear-gradient(145deg, var(--surface-hi), var(--surface-lo));
+}
+
+.btn.danger:hover:not(:disabled) {
+  color: var(--err);
+  background: linear-gradient(145deg, var(--err-soft), var(--surface));
+}
+
+.btn:disabled {
+  cursor: not-allowed;
+  color: var(--faint);
+  border-color: transparent;
+  background: var(--surface);
+  box-shadow: var(--inset-soft);
+  opacity: 0.72;
+}
+
+.btn.small {
+  min-height: 28px;
+  padding: 5px 9px;
+  border-radius: 9px;
+  font-size: 11px;
+}
+
+.btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-row.right { justify-content: flex-end; }
+.btn-row.compact { gap: 5px; }
+
+/* ═══ чипы и статусы ══════════════════════════════════════════ */
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 26px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  background: linear-gradient(145deg, var(--widget), var(--surface));
+  box-shadow: 3px 3px 7px var(--shadow-dark), -2px -2px 6px var(--shadow-light);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.chip .dot,
+.status-pill .dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--faint);
+}
+
+.chip.ok { color: var(--ok); }
+.chip.warn { color: var(--warn); }
+.chip.err { color: var(--err); }
+.chip.accent { color: var(--accent); }
+.chip.ok .dot { background: var(--ok); box-shadow: 0 0 7px var(--ok); }
+.chip.warn .dot { background: var(--warn); box-shadow: 0 0 7px var(--warn); }
+.chip.err .dot { background: var(--err); box-shadow: 0 0 7px var(--err); }
+.chip.accent .dot { background: var(--accent); box-shadow: 0 0 7px var(--accent); }
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  background: var(--surface);
+  box-shadow: var(--inset-soft);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.status-pill.status-ok { color: var(--ok); }
+.status-pill.status-warn { color: var(--warn); }
+.status-pill.status-err { color: var(--err); }
+.status-pill.status-ok .dot { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+.status-pill.status-warn .dot { background: var(--warn); box-shadow: 0 0 8px var(--warn); }
+.status-pill.status-err .dot { background: var(--err); box-shadow: 0 0 8px var(--err); }
+
+/* ═══ окно приложения ════════════════════════════════════════ */
+
+.app-window {
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 26px;
+  box-shadow: var(--raised);
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px 17px;
+  background: linear-gradient(145deg, var(--surface-hi), var(--surface-lo));
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.brand-mark { color: var(--accent); font-size: 16px; }
+.brand-name { font-size: 16px; font-weight: 700; letter-spacing: 0.02em; }
+.brand-sub { color: var(--faint); font: italic 11px var(--font); }
+
+.topbar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.lang-field {
+  display: inline-flex;
+  min-width: 108px;
+}
+
+.lang-field .select-wrap { width: 100%; }
+
+.lang-field select {
+  min-height: 28px;
+  padding: 4px 26px 4px 9px;
+  font-size: 11.5px;
+}
+
+.ver-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--faint);
+  background: var(--surface);
+  box-shadow: var(--inset-soft);
+  font: 10.5px var(--mono);
+  white-space: nowrap;
+}
+
+.ver-badge.beta { color: var(--warn); }
+
+.tabs {
+  display: flex;
+  gap: 5px;
+  padding: 9px 15px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  scrollbar-width: thin;
+}
+
+.tab {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  cursor: pointer;
+  color: var(--muted);
+  background: transparent;
+  font: 12.5px var(--font);
+  transition: color 140ms ease, background 140ms ease, box-shadow 140ms ease;
+}
+
+.tab:hover { color: var(--text); background: var(--widget); }
+
+.tab.active {
+  color: var(--text);
+  font-weight: 650;
+  background: var(--surface);
+  border-color: var(--line);
+  box-shadow: var(--inset-soft);
+}
+
+.tab.active::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 7px var(--accent);
+}
+
+.app-content {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 17px;
+}
+
+.screen-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 3px;
+}
+
+.screen-head h2 {
+  margin-top: 2px;
+  font-size: 21px;
+  letter-spacing: -0.02em;
+}
+
+.app-window .card { border-radius: 15px; }
+
+.hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.big-dot {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--faint);
+}
+
+.big-dot.ok {
+  background: radial-gradient(circle at 35% 32%, #96e7b1, var(--ok));
+  box-shadow: 0 0 0 5px var(--ok-soft), 0 0 14px var(--ok);
+}
+
+.big-dot.warn {
+  background: radial-gradient(circle at 35% 32%, #ffd39a, var(--warn));
+  box-shadow: 0 0 0 5px var(--warn-soft), 0 0 14px var(--warn);
+}
+
+.big-dot.err {
+  background: radial-gradient(circle at 35% 32%, #f39a96, var(--err));
+  box-shadow: 0 0 0 5px var(--err-soft), 0 0 14px var(--err);
+}
+
+.hero-text { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
+.hero-sub { margin-top: 2px; font-size: 12px; }
+
+.state-next {
+  padding: 9px 11px;
+  border-left: 3px solid var(--accent);
+  border-radius: 9px;
+  color: var(--text);
+  background: var(--widget);
+  box-shadow: var(--inset-soft);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.kv-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 12px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: var(--surface);
+  box-shadow: var(--inset-soft);
+}
+
+.kv-grid div { min-width: 0; }
+
+.kv-grid dt {
+  color: var(--faint);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.kv-grid dd {
+  margin: 2px 0 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 13px;
+  align-items: start;
+}
+
+.preset-card {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 11px;
+  border-radius: 11px;
+  cursor: pointer;
+  color: var(--text);
+  text-align: left;
+  box-shadow: var(--raised-sm);
+  font: inherit;
+  transition: color 140ms ease, box-shadow 140ms ease, background 140ms ease;
+}
+
+.preset-card:hover { color: var(--accent); }
+
+.preset-card.active {
+  border-color: rgba(77, 163, 255, 0.32);
+  background: linear-gradient(145deg, var(--accent-soft), var(--surface));
+  box-shadow: var(--inset-soft);
+}
+
+.preset-card .name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.preset-card .name .mark { color: var(--accent); }
+
+.preset-card .desc {
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+.preset-card .strat {
+  color: var(--faint);
+  font: 9.5px var(--mono);
+}
+
+/* ═══ поля ════════════════════════════════════════════════════ */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.field > span:first-child {
+  padding-left: 2px;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+input[type="text"],
+select,
+textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: var(--inset-soft);
+  font: 12px var(--font);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+textarea {
+  min-height: 70px;
+  resize: vertical;
+  line-height: 1.5;
+  font-family: var(--mono);
+}
+
+input[type="text"]::placeholder,
+textarea::placeholder { color: var(--faint); }
+
+input[type="text"]:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: rgba(77, 163, 255, 0.5);
+  box-shadow: var(--inset-soft), 0 0 0 2px var(--accent-soft);
+}
+
+.select-wrap {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+
+.select-wrap::after {
+  content: "▾";
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.select-wrap select {
+  appearance: none;
+  padding-right: 28px;
+  cursor: pointer;
+}
+
+.log-filter { width: 92px; }
+
+.check {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 11.5px;
+  user-select: none;
+}
+
+.check input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.check .box {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: transparent;
+  background: var(--surface);
+  box-shadow: var(--inset-soft);
+  font-size: 11px;
+  font-weight: 800;
+  transition: color 140ms ease, background 140ms ease, box-shadow 140ms ease;
+}
+
+.check input:checked + .box {
+  color: var(--accent-ink);
+  background: linear-gradient(145deg, var(--accent-hi), var(--accent-lo));
+  box-shadow: var(--raised-sm);
+}
+
+.check input:checked + .box::after { content: "✓"; }
+
+.check input:focus-visible + .box { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.switch {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.switch input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.switch .track {
+  width: 42px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--inset-soft);
+  transition: background 160ms ease;
+}
+
+.switch .thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--widget-hover);
+  box-shadow: var(--raised-sm);
+  transition: transform 160ms ease, background 160ms ease;
+}
+
+.switch input:checked + .track { background: var(--accent-soft); }
+.switch input:checked + .track .thumb { transform: translateX(18px); background: var(--accent); }
+.switch input:focus-visible + .track { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.control-grid {
+  display: grid;
+  gap: 10px;
+  padding-top: 2px;
+}
+
+/* ═══ прогресс и таблица ═════════════════════════════════════ */
+
+.progress {
+  height: 9px;
+  padding: 2px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--inset-soft);
+}
+
+.progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent-lo), var(--accent-hi));
+  box-shadow: 0 0 10px var(--accent-glow);
+}
+
+.table-wrap {
+  max-height: 225px;
+  overflow: auto;
+  padding: 5px;
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--inset-soft);
+}
+
+table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 4px;
+  font-size: 10.5px;
+}
+
+th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 4px 8px;
+  color: var(--faint);
+  background: var(--surface);
+  font-weight: 700;
+  text-align: left;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+
+td {
+  padding: 7px 8px;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--widget);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+tbody tr td:first-child { border-radius: 8px 0 0 8px; }
+tbody tr td:last-child { border-radius: 0 8px 8px 0; }
+tbody tr.best td { background: var(--accent-soft); }
+tbody tr.best td:first-child { color: var(--accent); font-weight: 700; }
+
+.cell-ok { color: var(--ok); }
+.cell-warn { color: var(--warn); }
+.cell-err { color: var(--err); }
+.cell-muted { color: var(--faint); }
+
+/* ═══ журнал ══════════════════════════════════════════════════ */
+
+.log {
+  max-height: 205px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: var(--well);
+  box-shadow: var(--inset);
+  font: 10.5px/1.55 var(--mono);
+  user-select: text;
+}
+
+.log-line { display: block; white-space: pre-wrap; word-break: break-word; }
+.log .ts { color: var(--faint); }
+.log .lvl-info { color: var(--muted); }
+.log .lvl-warning { color: var(--warn); }
+.log .lvl-error { color: var(--err); }
+
+/* ═══ статус-бар ══════════════════════════════════════════════ */
+
+.statusbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 5px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 10.5px;
+}
+
+.statusbar .ver { margin-left: auto; color: var(--faint); }
+
+.bg-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 1px solid rgba(77, 163, 255, 0.32);
+  border-radius: 999px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.bg-chip .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
+}
+
+/* ═══ библиотека компонентов ══════════════════════════════════ */
+
+.kit {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--accent);
+  border-radius: 11px;
+  box-shadow: var(--raised-sm);
+  font-size: 11.5px;
+}
+
+.toast + .toast { margin-top: 8px; }
+.toast.ok { border-left-color: var(--ok); }
+.toast.err { border-left-color: var(--err); }
+
+.toast strong { display: block; font-size: 11.5px; }
+.toast div span { display: block; margin-top: 2px; color: var(--muted); font-size: 10.5px; }
+
+.toast-mark {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: var(--raised-sm);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.toast.ok .toast-mark { color: var(--ok); background: var(--ok-soft); }
+.toast.err .toast-mark { color: var(--err); background: var(--err-soft); }
+
+.modal-stage {
+  display: flex;
+  justify-content: center;
+  padding: 18px 12px;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--inset-soft);
+}
+
+.modal-box {
+  width: 100%;
+  max-width: 350px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 16px;
+  box-shadow: var(--raised);
+}
+
+.modal-title { font-size: 14px; font-weight: 750; letter-spacing: -0.01em; }
+.modal-body { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+
+.token-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+
+.token {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--muted);
+  font: 10px var(--mono);
+}
+
+.swatch {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 7px;
+  box-shadow: var(--raised-sm), inset 0 0 0 1px var(--line);
+}
+
+.swatch.bg { background: var(--bg); }
+.swatch.surface { background: var(--surface); }
+.swatch.widget { background: var(--widget); }
+.swatch.accent { background: var(--accent); }
+.swatch.ok { background: var(--ok); }
+.swatch.warn { background: var(--warn); }
+.swatch.err { background: var(--err); }
+.swatch.text { background: var(--text); }
+
+.mock-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 4px;
+  color: var(--faint);
+  font-size: 10.5px;
+}
+
+/* ═══ адаптивность ════════════════════════════════════════════ */
+
+@media (max-width: 1120px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .kit { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+}
+
+@media (max-width: 760px) {
+  .mock-head,
+  .board { width: min(100% - 28px, 1480px); }
+  .mock-head { align-items: flex-start; flex-direction: column; padding-top: 18px; }
+  .intro { padding: 20px; border-radius: 20px; }
+  .intro-mark { display: none; }
+  .layout { gap: 16px; }
+  .kit { grid-template-columns: minmax(0, 1fr); }
+  .topbar { align-items: flex-start; flex-direction: column; }
+  .topbar-right { justify-content: flex-start; }
+  .split { grid-template-columns: minmax(0, 1fr); }
+  .kv-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .screen-head { align-items: flex-start; flex-direction: column; }
+  .mock-footer { align-items: flex-start; flex-direction: column; }
+}
+
+@media (max-width: 430px) {
+  .app-content { padding: 12px; }
+  .tabs { padding: 7px 9px; }
+  .kv-grid { grid-template-columns: minmax(0, 1fr); }
+  .theme-btn { padding: 8px 11px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+</style>
+</head>
+<body>
+
+<header class="mock-head">
+  <div class="mock-brand">
+    <span class="brand-mark" aria-hidden="true">◆</span>
+    <div>
+      <p class="eyebrow">Diaspas · дизайн-макет</p>
+      <h1>Неоморфизм для панели обхода</h1>
+    </div>
+  </div>
+
+  <div class="theme-switch" role="group" aria-label="Тема макета">
+    <button type="button" class="theme-btn active" data-theme-set="dark" aria-pressed="true">Тёмная</button>
+    <button type="button" class="theme-btn" data-theme-set="light" aria-pressed="false">Светлая</button>
+  </div>
+</header>
+
+<main class="board">
+
+  <section class="intro" aria-labelledby="intro-title">
+    <div class="intro-copy">
+      <p class="eyebrow">Макет интерфейса · статика</p>
+      <h2 id="intro-title">Мягкие поверхности, строгие состояния</h2>
+      <p class="lead">
+        Неоморфная система для Diaspas: двойные тени, вдавленные поля и вкладки,
+        выпуклые карточки и кнопки. Тёмная тема — основная, светлая включается
+        переключателем. Палитра взята из <code>ui_src/app.css</code>, состав
+        экранов и подписи — из <code>ui_src/index.html</code>.
+      </p>
+      <div class="chip-row" aria-label="Свойства макета">
+        <span class="chip accent"><span class="dot"></span>тёмная тема основная</span>
+        <span class="chip"><span class="dot"></span>без внешних ресурсов</span>
+        <span class="chip"><span class="dot"></span>HTML + CSS + немного JS</span>
+      </div>
+    </div>
+    <div class="intro-mark" aria-hidden="true">
+      <span>◆</span>
+      <small>διάσπασις</small>
+    </div>
+  </section>
+
+  <div class="layout">
+
+    <!-- ═══ макет окна приложения ═══════════════════════════════ -->
+    <section class="app-window" aria-label="Макет главного окна Diaspas">
+
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">◆</span>
+          <span class="brand-name">Diaspas</span>
+          <span class="brand-sub">διάσπασις</span>
+        </div>
+        <div class="topbar-right">
+          <label class="lang-field">
+            <span class="sr-only">Язык интерфейса</span>
+            <span class="select-wrap">
+              <select aria-label="Язык интерфейса">
+                <option>Русский</option>
+                <option>English</option>
+              </select>
+            </span>
+          </label>
+          <span class="ver-badge beta" title="Подпись сборки">b0.1.2</span>
+          <span class="status-pill status-ok"><span class="dot" aria-hidden="true"></span>обход активен</span>
+        </div>
+      </header>
+
+      <nav class="tabs" aria-label="Разделы окна">
+        <button type="button" class="tab active" aria-current="page">Обзор</button>
+        <button type="button" class="tab">Стратегии</button>
+        <button type="button" class="tab">Установка</button>
+        <button type="button" class="tab">Диагностика</button>
+        <button type="button" class="tab">Журнал</button>
+        <button type="button" class="tab">Telegram</button>
+      </nav>
+
+      <div class="app-content">
+
+        <div class="screen-head">
+          <div>
+            <p class="eyebrow">Экран</p>
+            <h2>Обзор</h2>
+          </div>
+          <span class="mono muted tiny">winws.exe · PID 8124</span>
+        </div>
+
+        <!-- состояние -->
+        <section class="card" aria-labelledby="state-title">
+          <div class="card-title row-between">
+            <span id="state-title">Состояние</span>
+            <span class="chip ok"><span class="dot"></span>служба работает</span>
+          </div>
+          <div class="hero">
+            <span class="big-dot ok" aria-hidden="true"></span>
+            <div>
+              <div class="hero-text">Обход активен</div>
+              <div class="hero-sub muted">DiaspasService · стратегия ALT11 · 42 мс до шлюза</div>
+            </div>
+          </div>
+          <div class="state-next">Следующий шаг: проверьте пробы Discord и YouTube после смены стратегии.</div>
+          <dl class="kv-grid">
+            <div><dt>Служба</dt><dd>работает</dd></div>
+            <div><dt>Стратегия</dt><dd>ALT11</dd></div>
+            <div><dt>Пресет</dt><dd>YouTube + Discord</dd></div>
+            <div><dt>Процесс winws</dt><dd class="mono">8124</dd></div>
+            <div><dt>Версия zapret</dt><dd class="mono">2.0.0</dd></div>
+            <div><dt>Трей</dt><dd>подключён</dd></div>
+          </dl>
+          <div class="btn-row">
+            <button type="button" class="btn primary">Проверить всё</button>
+            <button type="button" class="btn">Обновить</button>
+            <button type="button" class="btn">Стратегии →</button>
+          </div>
+        </section>
+
+        <div class="split">
+
+          <!-- пресеты -->
+          <section class="card" aria-labelledby="presets-title">
+            <div class="card-title row-between">
+              <span id="presets-title">Пресеты</span>
+              <span class="mono muted">3</span>
+            </div>
+            <button type="button" class="preset-card active">
+              <span class="name">YouTube + Discord <span class="mark">✓</span></span>
+              <span class="desc">ALT11 · WS для googlevideo, обход Discord</span>
+              <span class="strat">strategy/ALT11.txt</span>
+            </button>
+            <button type="button" class="preset-card">
+              <span class="name">Игры <span class="mark">›</span></span>
+              <span class="desc">ALT10 · EA, Ubisoft, Steam</span>
+              <span class="strat">strategy/ALT10.txt</span>
+            </button>
+            <button type="button" class="preset-card">
+              <span class="name">Только Telegram <span class="mark">›</span></span>
+              <span class="desc">ALT9 · TgWsProxy без обхода остального</span>
+              <span class="strat">strategy/ALT9.txt</span>
+            </button>
+            <div class="btn-row">
+              <button type="button" class="btn small">Экспорт…</button>
+              <button type="button" class="btn small">Импорт связки…</button>
+            </div>
+          </section>
+
+          <!-- быстрый тюнинг -->
+          <section class="card" aria-labelledby="tuning-title">
+            <div class="card-title" id="tuning-title">Быстрый тюнинг</div>
+            <label class="field">
+              <span>стратегия</span>
+              <span class="select-wrap">
+                <select>
+                  <option>ALT11 · YouTube + Discord</option>
+                  <option>ALT10 · Игры</option>
+                  <option>ALT9 · Только Telegram</option>
+                </select>
+              </span>
+            </label>
+            <label class="field">
+              <span>своя цель</span>
+              <input type="text" value="steam" spellcheck="false">
+            </label>
+            <label class="field">
+              <span>адрес</span>
+              <input type="text" value="store.steampowered.com" spellcheck="false">
+            </label>
+            <label class="check">
+              <input type="checkbox" checked>
+              <span class="box" aria-hidden="true"></span>
+              авто-режим
+            </label>
+            <label class="switch-row">
+              <span>Трей</span>
+              <span class="switch">
+                <input type="checkbox" checked aria-label="Трей">
+                <span class="track"><span class="thumb"></span></span>
+              </span>
+            </label>
+            <div class="btn-row">
+              <button type="button" class="btn primary">Применить</button>
+              <button type="button" class="btn" disabled>Сохранить</button>
+              <button type="button" class="btn danger">Сбросить</button>
+            </div>
+          </section>
+        </div>
+
+        <!-- перебор -->
+        <section class="card" aria-labelledby="select-title">
+          <div class="card-title row-between">
+            <span id="select-title">Перебор стратегий</span>
+            <span class="mono muted">5 / 8</span>
+          </div>
+          <div class="progress" role="progressbar" aria-label="Проверено стратегий" aria-valuenow="68" aria-valuemin="0" aria-valuemax="100">
+            <span class="progress-fill" style="width: 68%;"></span>
+          </div>
+          <div class="row-between small-row">
+            <span class="muted">Проверено 5 из 8 · лучшая ALT11</span>
+            <span class="mono accent">68%</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Стратегия</th>
+                  <th>Состояние</th>
+                  <th>Счёт</th>
+                  <th>мс</th>
+                  <th>Discord</th>
+                  <th>YouTube</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="best">
+                  <td>ALT11</td>
+                  <td class="cell-ok">лучшая</td>
+                  <td>8 / 8</td>
+                  <td class="mono">41</td>
+                  <td class="cell-ok">✓</td>
+                  <td class="cell-ok">✓</td>
+                </tr>
+                <tr>
+                  <td>ALT10</td>
+                  <td class="cell-ok">ок</td>
+                  <td>7 / 8</td>
+                  <td class="mono">58</td>
+                  <td class="cell-ok">✓</td>
+                  <td class="cell-ok">✓</td>
+                </tr>
+                <tr>
+                  <td>ALT9</td>
+                  <td class="cell-warn">сбой</td>
+                  <td>4 / 8</td>
+                  <td class="mono">120</td>
+                  <td class="cell-ok">✓</td>
+                  <td class="cell-err">×</td>
+                </tr>
+                <tr>
+                  <td>ALT8</td>
+                  <td class="cell-err">таймаут</td>
+                  <td>2 / 8</td>
+                  <td class="mono">300</td>
+                  <td class="cell-err">×</td>
+                  <td class="cell-err">×</td>
+                </tr>
+                <tr>
+                  <td>ALT7</td>
+                  <td class="cell-muted">в очереди</td>
+                  <td>—</td>
+                  <td class="mono cell-muted">—</td>
+                  <td class="cell-muted">·</td>
+                  <td class="cell-muted">·</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="btn-row">
+            <button type="button" class="btn primary">Перебрать стратегии</button>
+            <button type="button" class="btn" disabled>Перебрать проваленные</button>
+            <button type="button" class="btn danger">Прервать</button>
+          </div>
+        </section>
+
+        <!-- журнал -->
+        <section class="card" aria-labelledby="log-title">
+          <div class="card-title row-between">
+            <span id="log-title">Журнал</span>
+            <div class="btn-row compact">
+              <span class="select-wrap log-filter">
+                <select aria-label="Уровень журнала">
+                  <option>все</option>
+                  <option>info</option>
+                  <option>warning</option>
+                  <option>error</option>
+                </select>
+              </span>
+              <button type="button" class="btn small">Копировать</button>
+              <button type="button" class="btn small">Экспорт…</button>
+            </div>
+          </div>
+          <div class="log" role="log" aria-label="Журнал">
+            <span class="log-line"><span class="ts">14:32:08</span> <span class="lvl-info">info</span>     служба DiaspasService запущена</span>
+            <span class="log-line"><span class="ts">14:32:09</span> <span class="lvl-info">info</span>     стратегия ALT11 применена к пресету «YouTube + Discord»</span>
+            <span class="log-line"><span class="ts">14:32:12</span> <span class="lvl-warning">warning</span>  YouTube: 1 из 3 целей не ответила за 2 с</span>
+            <span class="log-line"><span class="ts">14:32:13</span> <span class="lvl-info">info</span>     проба Discord: 42 мс, ok</span>
+            <span class="log-line"><span class="ts">14:32:15</span> <span class="lvl-error">error</span>    EA: таймаут соединения</span>
+          </div>
+        </section>
+
+      </div>
+
+      <footer class="statusbar">
+        <span class="muted">готов</span>
+        <span class="bg-chip"><span class="dot" aria-hidden="true"></span>TgWsProxy</span>
+        <span class="ver mono">b0.1.2</span>
+      </footer>
+    </section>
+
+    <!-- ═══ библиотека компонентов ═════════════════════════════ -->
+    <aside class="kit" aria-label="Библиотека компонентов">
+
+      <section class="card" aria-labelledby="kit-buttons">
+        <div class="card-title" id="kit-buttons">Кнопки</div>
+        <div class="btn-row">
+          <button type="button" class="btn">Обычная</button>
+          <button type="button" class="btn primary">Primary</button>
+          <button type="button" class="btn danger">Опасная</button>
+          <button type="button" class="btn" disabled>Недоступна</button>
+        </div>
+        <p class="caption">Выпуклые в покое, вдавленные при нажатии. Disabled не притворяется активной.</p>
+      </section>
+
+      <section class="card" aria-labelledby="kit-fields">
+        <div class="card-title" id="kit-fields">Поля и выбор</div>
+        <label class="field">
+          <span>стратегия</span>
+          <span class="select-wrap">
+            <select>
+              <option>ALT11 · YouTube + Discord</option>
+              <option>ALT10 · Игры</option>
+            </select>
+          </span>
+        </label>
+        <label class="field">
+          <span>домен</span>
+          <input type="text" placeholder="например, store.steampowered.com">
+        </label>
+        <label class="field">
+          <span>комментарий</span>
+          <textarea rows="3" placeholder="Текст вдавлен в поверхность…"></textarea>
+        </label>
+        <div class="control-grid">
+          <label class="check">
+            <input type="checkbox" checked>
+            <span class="box" aria-hidden="true"></span>
+            трей
+          </label>
+          <label class="check">
+            <input type="checkbox">
+            <span class="box" aria-hidden="true"></span>
+            автозапуск
+          </label>
+          <label class="switch-row">
+            <span>авто-режим</span>
+            <span class="switch">
+              <input type="checkbox" checked aria-label="Авто-режим">
+              <span class="track"><span class="thumb"></span></span>
+            </span>
+          </label>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="kit-statuses">
+        <div class="card-title" id="kit-statuses">Статусы</div>
+        <div class="chip-row tight">
+          <span class="chip ok"><span class="dot"></span>Discord · ok</span>
+          <span class="chip warn"><span class="dot"></span>YouTube · медленно</span>
+          <span class="chip err"><span class="dot"></span>EA · таймаут</span>
+          <span class="chip"><span class="dot"></span>Ubisoft · нет данных</span>
+        </div>
+        <div class="chip-row tight">
+          <span class="status-pill status-ok"><span class="dot"></span>служба работает</span>
+          <span class="status-pill status-warn"><span class="dot"></span>частично</span>
+          <span class="status-pill status-err"><span class="dot"></span>ошибка</span>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="kit-toasts">
+        <div class="card-title" id="kit-toasts">Тосты</div>
+        <div class="toast ok">
+          <span class="toast-mark" aria-hidden="true">✓</span>
+          <div>
+            <strong>Пресет сохранён</strong>
+            <span>YouTube + Discord · ALT11</span>
+          </div>
+        </div>
+        <div class="toast err">
+          <span class="toast-mark" aria-hidden="true">!</span>
+          <div>
+            <strong>EA недоступен</strong>
+            <span>Таймаут 2 000 мс · повторите пробу</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="kit-modal">
+        <div class="card-title" id="kit-modal">Модалка</div>
+        <div class="modal-stage">
+          <div class="modal-box" role="group" aria-label="Пример модального окна">
+            <div class="modal-title">Перезапустить службу?</div>
+            <p class="modal-body">Текущие соединения оборвутся на несколько секунд. Пресет и стратегия сохранятся.</p>
+            <div class="btn-row right">
+              <button type="button" class="btn small">Отмена</button>
+              <button type="button" class="btn small primary">Перезапустить</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="kit-palette">
+        <div class="card-title" id="kit-palette">Палитра</div>
+        <div class="token-grid">
+          <span class="token"><i class="swatch bg"></i>bg</span>
+          <span class="token"><i class="swatch surface"></i>surface</span>
+          <span class="token"><i class="swatch widget"></i>widget</span>
+          <span class="token"><i class="swatch text"></i>text</span>
+          <span class="token"><i class="swatch accent"></i>accent</span>
+          <span class="token"><i class="swatch ok"></i>ok</span>
+          <span class="token"><i class="swatch warn"></i>warn</span>
+          <span class="token"><i class="swatch err"></i>err</span>
+        </div>
+      </section>
+
+    </aside>
+  </div>
+
+  <footer class="mock-footer">
+    <span>Макет для <code>docs/design/</code> · не подключён к приложению</span>
+    <span class="mono">Diaspas · neomorphism study</span>
+  </footer>
+
+</main>
+
+<script>
+  (() => {
+    const root = document.documentElement;
+    const buttons = Array.from(document.querySelectorAll('[data-theme-set]'));
+
+    const setTheme = (theme) => {
+      root.dataset.theme = theme;
+      buttons.forEach((button) => {
+        const active = button.dataset.themeSet === theme;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', String(active));
+      });
+    };
+
+    buttons.forEach((button) => {
+      button.addEventListener('click', () => setTheme(button.dataset.themeSet));
+    });
+  })();
+</script>
+
+</body>
+</html>
