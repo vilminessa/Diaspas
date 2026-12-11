@@ -15,31 +15,41 @@
     <span class="brand-sub">διάσπασις</span>
   </div>
   <div class="topbar-right">
-    <select id="lang-select" title="Язык интерфейса / Interface language">
+    <select id="lang-select" title="Язык интерфейса / Interface language"
+            aria-label="Язык интерфейса">
       <option value="ru">Русский</option>
       <option value="en">English</option>
     </select>
+    <!-- подпись сборки в шапке (E4): тот же тег, что в статус-баре -->
+    <span id="top-version" class="ver-badge" title=""></span>
     <span id="zapret-path" class="path" title=""></span>
     <span id="top-status" class="status-pill status-unknown">
-      <span class="dot"></span><span class="status-text">…</span>
+      <span class="dot" aria-hidden="true"></span><span class="status-text">…</span>
     </span>
   </div>
 </header>
 
 <!-- ═══ вкладки ═══ -->
-<nav class="tabs" role="tablist">
-  <button class="tab active" data-tab="overview" role="tab">Обзор</button>
-  <button class="tab" data-tab="strategies" role="tab">Стратегии</button>
-  <button class="tab" data-tab="install" role="tab">Установка</button>
-  <button class="tab" data-tab="diagnostics" role="tab">Диагностика</button>
-  <button class="tab" data-tab="journal" role="tab">Журнал</button>
-  <button class="tab" data-tab="tg" role="tab">Telegram</button>
+<nav class="tabs" role="tablist" aria-label="Разделы окна">
+  <button id="tab-btn-overview" class="tab active" data-tab="overview" role="tab"
+          aria-selected="true" aria-controls="tab-overview" tabindex="0">Обзор</button>
+  <button id="tab-btn-strategies" class="tab" data-tab="strategies" role="tab"
+          aria-selected="false" aria-controls="tab-strategies" tabindex="-1">Стратегии</button>
+  <button id="tab-btn-install" class="tab" data-tab="install" role="tab"
+          aria-selected="false" aria-controls="tab-install" tabindex="-1">Установка</button>
+  <button id="tab-btn-diagnostics" class="tab" data-tab="diagnostics" role="tab"
+          aria-selected="false" aria-controls="tab-diagnostics" tabindex="-1">Диагностика</button>
+  <button id="tab-btn-journal" class="tab" data-tab="journal" role="tab"
+          aria-selected="false" aria-controls="tab-journal" tabindex="-1">Журнал</button>
+  <button id="tab-btn-tg" class="tab" data-tab="tg" role="tab"
+          aria-selected="false" aria-controls="tab-tg" tabindex="-1">Telegram</button>
 </nav>
 
 <main class="content">
 
   <!-- ═══ вкладка: обзор ═══ -->
-  <section id="tab-overview" class="panel active">
+  <section id="tab-overview" class="panel active" role="tabpanel"
+           aria-labelledby="tab-btn-overview">
 
     <!-- статус-центр: что происходит и что делать дальше -->
     <div class="card">
@@ -47,7 +57,7 @@
       <div class="hero">
         <span id="state-dot" class="big-dot unknown"></span>
         <div>
-          <div id="state-headline" class="hero-text">проверяю…</div>
+          <div id="state-headline" class="hero-text" aria-live="polite">проверяю…</div>
           <div id="state-sub" class="hero-sub muted"></div>
         </div>
       </div>
@@ -77,6 +87,13 @@
       <div class="card-title">Пресеты</div>
       <div id="preset-grid" class="preset-grid"></div>
       <div id="preset-hint" class="note muted">Наведите на пресет — появится описание.</div>
+      <!-- перенос связки «пресет + стратегия + списки»: раньше отдельная
+           карточка на вкладке Установка -->
+      <div class="btn-row" title="Экспорт сохраняет пресет + стратегию + списки исключений одним файлом — перенос на другую машину.">
+        <button id="btn-export-preset" class="btn">Экспорт…</button>
+        <button id="btn-import-preset" class="btn">Импорт связки…</button>
+        <button id="btn-import-file" class="btn">Импорт из файла…</button>
+      </div>
     </div>
 
     <div class="card">
@@ -84,7 +101,6 @@
         <span>Последние пробы</span>
         <span class="btn-row">
           <button id="btn-quick-probe" class="btn">Проверить</button>
-          <button class="btn" data-goto="diagnostics">Диагностика →</button>
         </span>
       </div>
       <div id="overview-probes" class="chips">—</div>
@@ -93,14 +109,12 @@
   </section>
 
   <!-- ═══ вкладка: стратегии ═══ -->
-  <section id="tab-strategies" class="panel">
+  <section id="tab-strategies" class="panel" role="tabpanel"
+           aria-labelledby="tab-btn-strategies">
 
     <div class="card">
-      <div class="card-title">Выбор стратегии</div>
-      <p class="note muted">Стратегия — набор аргументов winws (обход конкретных
-        узлов). «Применить» меняет работу службы сейчас, «Запомнить» привязывает
-        выбор к пресету (применится при следующем применении пресета),
-        «Попробовать» проверяет стратегию пробами без сохранения.</p>
+      <div class="card-title" title="Стратегия — набор аргументов winws (обход конкретных узлов). «Применить» меняет работу службы сейчас, «Запомнить» привязывает выбор к пресету (применится при следующем применении пресета), «Попробовать» проверяет стратегию пробами без сохранения.">Выбор стратегии</div>
+      <p class="note muted">Применить — сейчас, Запомнить — к пресету, Проба — без сохранения.</p>
       <div class="version-row">
         <label class="field">стратегия
           <select id="strategy-select"></select>
@@ -110,6 +124,7 @@
         </label>
         <button id="btn-apply-strategy" class="btn hidden">Применить</button>
         <button id="btn-save-strategy" class="btn hidden">Запомнить</button>
+        <button id="btn-reset-strategy" class="btn hidden">Сбросить стратегию</button>
         <button id="btn-try-strategy" class="btn hidden">Попробовать без применения</button>
         <span class="mono muted" id="strategy-current"></span>
         <span class="note muted" id="strategy-best"></span>
@@ -132,19 +147,16 @@
            профиль GooglevideoWS для грузящихся медленно видео googlevideo.
            Показывается только для установок с winws2.exe - в 1.x режима нет -->
       <div class="strategy-row hidden" id="youtube-ws-row">
-        <label class="field">YouTube WS
+        <label class="field" title="Профиль GooglevideoWS для загрузки видео (googlevideo): грузит стабильнее ценой скорости. Переключение пересоздаёт службу.">YouTube WS
           <select id="youtube-ws-select"></select>
         </label>
-        <span class="note muted">Профиль GooglevideoWS для загрузки видео
-          (googlevideo): грузит стабильнее ценой скорости. Переключение
-          пересоздаёт службу.</span>
+        <span class="note muted">стабильнее ценой скорости</span>
       </div>
     </div>
 
     <div class="card">
-      <div class="card-title">Перебор стратегий</div>
-      <p class="note muted">Служба пересоздаётся для каждой стратегии: перебор
-        проверяет все цели и предлагает лучшую.</p>
+      <div class="card-title" title="Служба пересоздаётся для каждой стратегии: перебор проверяет все цели и предлагает лучшую.">Перебор стратегий</div>
+      <p class="note muted">Служба пересоздаётся для каждой стратегии.</p>
       <div class="btn-row">
         <button id="btn-select" class="btn primary">Перебрать стратегии</button>
         <button id="btn-select-failed" class="btn" disabled>Перебрать проваленные</button>
@@ -164,9 +176,8 @@
     </div>
 
     <div class="card">
-      <div class="card-title">A/B-тест</div>
-      <p class="note muted">Служба будет остановлена и запущена заново: сравнение
-        «с обходом» и «без обхода» отделяет поломку zapret от блокировки DPI.</p>
+      <div class="card-title" title="Служба будет остановлена и запущена заново: сравнение «с обходом» и «без обхода» отделяет поломку zapret от блокировки DPI.">A/B-тест</div>
+      <p class="note muted">с обходом против без: отличает поломку zapret от блокировки DPI</p>
       <div class="btn-row">
         <label class="field">группа
           <select id="ab-group">
@@ -184,7 +195,8 @@
   </section>
 
   <!-- ═══ вкладка: установка ═══ -->
-  <section id="tab-install" class="panel">
+  <section id="tab-install" class="panel" role="tabpanel"
+           aria-labelledby="tab-btn-install">
 
     <div class="card">
       <div class="card-title">Версии zapret</div>
@@ -202,22 +214,19 @@
         <button id="btn-install" class="btn primary">Скачать последний релиз</button>
         <button id="btn-pick-dir" class="btn">Указать папку…</button>
       </div>
-    </div>
-
-    <div class="card">
-      <div class="card-title">Скачивание версий</div>
+      <!-- скачивание любой версии: раньше была отдельная карточка -->
       <div class="btn-row">
         <label class="field">источник
           <select id="release-repo"></select>
         </label>
-        <button id="btn-list-releases" class="btn">Показать версии</button>
+        <button id="btn-list-releases" class="btn">Обновить список</button>
       </div>
       <div class="table-wrap">
         <table class="table" id="release-table">
           <thead><tr><th>Версия</th><th>Дата</th><th>Размер</th>
             <th></th></tr></thead>
           <tbody><tr><td colspan="4" class="muted">
-            нажмите «Показать версии» — список придёт с GitHub
+            загружаю список версий…
           </td></tr></tbody>
         </table>
       </div>
@@ -225,31 +234,29 @@
     </div>
 
     <div class="card">
-      <div class="card-title">Перенос связки</div>
-      <p class="note muted">Экспорт сохраняет пресет + стратегию + списки
-        исключений одним файлом — перенос на другую машину.</p>
-      <div class="btn-row">
-        <button id="btn-export-preset" class="btn">Экспорт текущего</button>
-        <button id="btn-import-preset" class="btn">Импорт связки…</button>
-        <button id="btn-import-file" class="btn">Импорт из файла…</button>
-      </div>
-    </div>
-
-    <div class="card">
       <div class="card-title">Интерфейс</div>
       <div class="strategy-row">
-        <label class="check" title="Иконка в трее: меню меняет пресет и стратегию, обход при этом не выключается">
+        <label class="check" title="иконка в трее: меню меняет пресет и стратегию, обход не выключается">
           <input type="checkbox" id="tray-enabled"> трей
+        </label>
+        <label class="check">
+          <input type="checkbox" id="autostart-enabled"> <span>запускать с Windows</span>
         </label>
         <button id="btn-hide-window" class="btn">Скрыть окно</button>
         <span id="tray-note" class="note muted"></span>
+      </div>
+      <div class="btn-row">
+        <button id="btn-selfupdate" class="btn">Проверить обновление Diaspas…</button>
+        <button id="btn-about" class="btn">О программе…</button>
+        <span id="selfupdate-note" class="note muted"></span>
       </div>
     </div>
 
   </section>
 
   <!-- ═══ вкладка: диагностика ═══ -->
-  <section id="tab-diagnostics" class="panel">
+  <section id="tab-diagnostics" class="panel" role="tabpanel"
+           aria-labelledby="tab-btn-diagnostics">
     <div class="card">
       <div class="card-title">Пробы целевых сервисов</div>
       <div id="probe-chips" class="chips">—</div>
@@ -259,6 +266,10 @@
       </div>
       <!-- вердикт «Диагностика»: что сломано + что делать, одной строкой -->
       <div id="diagnose-result" class="state-next hidden"></div>
+      <!-- появляется при вердикте «сирота»: служба остановлена, а winws жив -->
+      <div class="btn-row hidden" id="orphan-row">
+        <button id="btn-kill-orphan" class="btn danger">Завершить висящий процесс</button>
+      </div>
       <div class="table-wrap">
         <table class="table" id="probe-table">
           <thead><tr><th>Группа</th><th>Цель</th><th>Результат</th><th>мс</th><th>Причина</th></tr></thead>
@@ -284,10 +295,8 @@
     </div>
 
     <div class="card">
-      <div class="card-title">Свои цели пробы</div>
-      <p class="note muted">Стандартный список покрывает Discord, YouTube, EA и
-        Ubisoft. Здесь можно добавить то, что ломается у вас: свой сервис,
-        прокси, игру.</p>
+      <div class="card-title" title="Стандартный список покрывает Discord, YouTube, EA и Ubisoft. Здесь можно добавить то, что ломается у вас: свой сервис, прокси, игру.">Свои цели пробы</div>
+      <p class="note muted">добавьте то, что ломается у вас: сервис, прокси, игру</p>
       <div id="user-groups" class="chips">—</div>
       <div class="btn-row">
         <label class="field">группа
@@ -303,7 +312,8 @@
   </section>
 
   <!-- ═══ вкладка: журнал ═══ -->
-  <section id="tab-journal" class="panel">
+  <section id="tab-journal" class="panel" role="tabpanel"
+           aria-labelledby="tab-btn-journal">
     <div class="card grow">
       <div class="card-title row-between">
         <span>Журнал</span>
@@ -317,15 +327,19 @@
             </select>
           </label>
           <button id="btn-log-copy" class="btn">Копировать</button>
+          <button id="btn-log-export" class="btn"
+                  title="Журнал с учётом фильтра + снимок состояния (версия, пресет, служба, установка, настройки) в JSON-файл.">Экспорт…</button>
           <button id="btn-log-open" class="btn">Открыть файл</button>
         </span>
       </div>
-      <div id="log-view" class="log-view"></div>
+      <div id="log-view" class="log-view" role="log" aria-live="polite"
+           aria-label="Журнал"></div>
     </div>
   </section>
 
   <!-- ═══ вкладка: Telegram (TgWsProxy) ═══ -->
-  <section id="tab-tg" class="panel">
+  <section id="tab-tg" class="panel" role="tabpanel"
+           aria-labelledby="tab-btn-tg">
     <div class="grid-2">
       <div class="col">
         <div class="card">
@@ -364,14 +378,8 @@
       </div>
       <div class="col">
         <div class="card">
-          <div class="card-title">Интеграция</div>
-          <div class="note muted">MTProto-прокси из официальных релизов
-            Flowseal/tg-ws-proxy: трафик Telegram уходит в DC по
-            WebSocket/TLS, сторонние серверы не нужны. «Telegram-домены»
-            добавляет telegram-домены в user-лист zapret (прямой TCP,
-            пока прокси не поднят); «Фикс dc_ip» применяет рецепт
-            README — оставить только DC 4, чтобы грузились фото/видео
-            у аккаунтов без Premium.</div>
+          <div class="card-title" title="MTProto-прокси из официальных релизов Flowseal/tg-ws-proxy: трафик Telegram уходит в DC по WebSocket/TLS, сторонние серверы не нужны. «Telegram-домены» добавляет telegram-домены в user-лист zapret (прямой TCP, пока прокси не поднят); «Фикс dc_ip» применяет рецепт README — оставить только DC 4, чтобы грузились фото/видео у аккаунтов без Premium.">Интеграция</div>
+          <div class="note muted">MTProto-прокси из официальных релизов: трафик в DC по WebSocket/TLS</div>
           <div class="btn-row">
             <button id="tg-btn-zapret" class="btn">Telegram-домены: …</button>
             <button id="tg-btn-dc" class="btn">Фикс dc_ip</button>
@@ -390,7 +398,11 @@
   <!-- долгая операция (закачка релиза) должна прерываться, а не «когда
        закрыли окно» -->
   <button id="btn-cancel-op" class="btn hidden">Отменить</button>
-  <span id="statusbar-text" class="muted">готов</span>
+  <span id="statusbar-text" class="muted" aria-live="polite">готов</span>
+  <!-- фон, невидимый иначе: перебор без окна / работающий TgWsProxy -->
+  <span id="bg-chip" class="bg-chip hidden" title="Фоновые процессы Diaspas">
+    <span class="dot"></span><span id="bg-chip-text"></span>
+  </span>
   <span id="app-version" class="mono ver" title="Тег сборки; unreleased — собрано не из тега"></span>
   <span id="statusbar-last" class="mono muted right"></span>
 </footer>
@@ -401,6 +413,8 @@
     <div class="modal-title" id="modal-title"></div>
     <div class="modal-body" id="modal-body"></div>
     <div class="btn-row right">
+      <!-- третья кнопка - только в диалоге закрытия (скрыта по умолчанию) -->
+      <button class="btn hidden" id="modal-extra">Свернуть в трей</button>
       <button class="btn" id="modal-cancel">Отмена</button>
       <button class="btn primary" id="modal-ok">ОК</button>
     </div>
@@ -413,6 +427,7 @@
     <div class="modal-title" id="modal-input-title"></div>
     <div class="modal-body" id="modal-input-body"></div>
     <textarea id="modal-input-field" rows="8" spellcheck="false"
+              aria-label="Перенос связки"
               class="mono" style="width:100%;background:var(--widget);color:var(--text);border:1px solid var(--border-strong);border-radius:var(--radius-s);padding:8px;user-select:text;"></textarea>
     <div class="btn-row right">
       <button class="btn" id="modal-input-cancel">Отмена</button>
@@ -465,6 +480,19 @@
     <div class="btn-row right">
       <button class="btn" id="pe-cancel">Отмена</button>
       <button class="btn primary" id="pe-save">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ модал «О программе» ═══ -->
+<div id="about-modal" class="modal hidden" role="dialog" aria-modal="true"
+     aria-labelledby="about-modal-title">
+  <div class="modal-box">
+    <div class="modal-title" id="about-modal-title">О программе</div>
+    <div id="about-modal-version" class="mono muted"></div>
+    <div id="about-modal-body" class="modal-body"></div>
+    <div class="btn-row right">
+      <button class="btn" id="about-modal-close">Закрыть</button>
     </div>
   </div>
 </div>

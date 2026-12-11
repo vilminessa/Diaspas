@@ -126,7 +126,10 @@ def read_settings() -> dict:
     """
     path = app_dir() / "settings.json"
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        # utf-8-sig: BOM от внешних редакторов/PowerShell не должен
+        # выглядеть как «повреждённый JSON» - иначе все настройки
+        # (режим, язык, папка) сбрасываются молча
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
     except OSError:
         return {}
     except ValueError:

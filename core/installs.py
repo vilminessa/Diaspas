@@ -423,14 +423,43 @@ def _exe_referenced(root: Path, strategies: list[str]) -> str:
     return "winws.exe"
 
 
+# Кэш раскладки: за один опрос detect_layout зовётся несколько раз
+# (пресеты, стратегии, is_zapret_dir через active_path), и каждый вызов
+# обходил дерево папки. Ключ - путь установки; валидность - mtime всех
+# просканированных папок: добавление/удаление файла (съеденный winws.exe,
+# новый general*.bat) меняет mtime родителя и сбрасывает кэш. Содержимое
+# файлов на layout не влияет - его detect_layout и не читает.
+_LAYOUT_CACHE: dict[str, tuple[tuple[tuple[str, int], ...], dict, list[Path]]] = {}
+
+
+def _dirs_stamp(dirs: list[Path]) -> tuple[tuple[str, int], ...]:
+    """Отпечаток папок: (путь, mtime_ns); пропавшая папка - -1 (сброс)."""
+    stamp: list[tuple[str, int]] = []
+    for d in dirs:
+        try:
+            stamp.append((str(d), d.stat().st_mtime_ns))
+        except OSError:
+            stamp.append((str(d), -1))
+    return tuple(stamp)
+
+
 def detect_layout(root: Path) -> dict:
     """Какой layout у установки: flowseal (Flowseal) или winws (win-bundle).
 
     Поиск winws.exe вглубь до 3 уровней (приём Synfronia _install_dirs):
     в win-bundle он лежит рядом с preset*.cmd, в Flowseal - в bin\\. Стратегии
     находятся относительно той же папки, где лежит winws.exe.
+
+    Результат кэшируется по пути и mtime просканированных папок: повторный
+    вызов на неизменённой установке не обходит дерево.
     """
     root = Path(root)
+    cached = _LAYOUT_CACHE.get(str(root))
+    if cached is not None:
+        stamp, result, old_dirs = cached
+        if _dirs_stamp(old_dirs) == stamp:
+            return {**result, "strategies": list(result["strategies"])}
+
     dirs: list[Path] = [root]
     frontier = [root]
     for _ in range(3):
@@ -447,6 +476,13 @@ def detect_layout(root: Path) -> dict:
         frontier = nxt
         if not frontier:
             break
+
+    # Отпечаток снимается ДО обхода содержимого: файл, добавленный или
+    # удалённый во время скана, мог остаться незамеченным, но его mtime уже
+    # вошёл бы в отпечаток - и следующий вызов счёл бы кэш валидным со старым
+    # результатом. Снятый заранее отпечаток такую мутацию ловит несовпадением
+    # на следующем вызове.
+    scan_stamp = _dirs_stamp(dirs)
 
     def collect(pattern: str) -> list[tuple[Path, str]]:
         found: list[tuple[Path, str]] = []
@@ -465,16 +501,20 @@ def detect_layout(root: Path) -> dict:
     exe_name = _exe_in_dir(winws_dir) if winws_dir else ""
 
     if bat:
-        return {"layout": LAYOUT_FLOWSEAL,
-                "strategies": [name for _, name in bat],
-                "winws_dir": winws_dir,
-                "winws": str(winws_dir / exe_name) if winws_dir else ""}
-    if preset and winws_dir is not None:
-        return {"layout": LAYOUT_WINWS,
-                "strategies": [name for _, name in preset],
-                "winws_dir": winws_dir,
-                "winws": str(winws_dir / exe_name)}
-    return {"layout": None, "strategies": [], "winws_dir": None, "winws": ""}
+        result = {"layout": LAYOUT_FLOWSEAL,
+                  "strategies": [name for _, name in bat],
+                  "winws_dir": winws_dir,
+                  "winws": str(winws_dir / exe_name) if winws_dir else ""}
+    elif preset and winws_dir is not None:
+        result = {"layout": LAYOUT_WINWS,
+                  "strategies": [name for _, name in preset],
+                  "winws_dir": winws_dir,
+                  "winws": str(winws_dir / exe_name)}
+    else:
+        result = {"layout": None, "strategies": [], "winws_dir": None,
+                  "winws": ""}
+    _LAYOUT_CACHE[str(root)] = (scan_stamp, result, dirs)
+    return {**result, "strategies": list(result["strategies"])}
 
 
 # -- целостность и ремонт ----------------------------------------------------

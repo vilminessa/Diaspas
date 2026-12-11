@@ -162,11 +162,10 @@ jobs:
     uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.1.0
     with:
       base64-subjects: "${{ needs.build.outputs.digests }}"
-      # репозиторий приватный: без флага генератор падает, чтобы не утащить
-      # имя репо в публичный transparency log (rekor). Цена флага - имя
-      # vilminessa/Diaspas действительно станет видно в этом логе;
-      # содержимое репо остаётся закрытым
-      private-repository: true
+      # репозиторий публичный: private-repository убран - флаг относился к
+      # приватному репо, а генератор отказался бы публиковать провенанс в
+      # rekor. Имя vilminessa/Diaspas в transparency log больше не секрет
+      # (репозиторий открыт, см. PR #1)
       # на теге - в релиз, на dispatch - просто артефакт рана (проба конвейера)
       upload-assets: ${{ startsWith(github.ref, 'refs/tags/') }}
 

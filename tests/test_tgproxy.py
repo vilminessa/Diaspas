@@ -186,6 +186,34 @@ def test_fix_dc_ip_refused_while_running(tmp_path, monkeypatch):
     assert "остановите" in res["error"]
 
 
+# -- поиск процессов (общий снимок Toolhelp из core.win32) --------------------
+
+def test_image_pids_maps_snapshot_to_all_matching_pids(monkeypatch):
+    """Все копии процесса -> все PID (их же гасит stop, по ним running)."""
+    seen: list[str | None] = []
+
+    def fake_snapshot(name=None):
+        # контракт помощника: имя уже отфильтровано (как IMAGENAME у tasklist)
+        seen.append(name)
+        yield 111, "TgWsProxy_windows.exe"
+        yield 333, "TgWsProxy_windows.exe"
+
+    monkeypatch.setattr(tgproxy.win32, "process_snapshot", fake_snapshot)
+    assert tgproxy._image_pids() == [111, 333]
+    assert seen == [tgproxy.IMAGE_NAME]      # фильтр по имени - в помощнике
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Toolhelp только на Windows")
+def test_process_snapshot_filters_current_process_case_insensitive():
+    import os
+    from core import win32
+
+    # своё имя в верхнем регистре: фильтр обязан сравнивать без учёта регистра
+    exe = Path(sys.executable).name
+    found = [pid for pid, _ in win32.process_snapshot(exe.upper())]
+    assert os.getpid() in found
+
+
 # -- состояние (быстрый срез, без сети) ---------------------------------------
 
 def test_state_quick_shape(monkeypatch):

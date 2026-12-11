@@ -204,3 +204,32 @@ def test_best_strategy_cache_per_install(isolated):
     assert autoselect.load_best(a) == "general (ALT7).bat"
     assert autoselect.load_best(b) == "general (ALT2).bat"
     assert autoselect.load_best("C:/z/unknown") is None
+
+
+def test_layout_cache_ignores_mid_scan_mutation(isolated, monkeypatch):
+    """Отпечаток кэша снимается до скана, а не после.
+
+    Регрессия: файл, появившийся во время обхода, не попадал в результат,
+    но его mtime попадал в отпечаток - следующий вызов считал кэш валидным.
+    """
+    root = make_install(isolated / "z" / "zapret-discord-youtube-1.10.3", "11")
+    state = {"mutated": False}
+    calls = {"n": 0}
+    real_exe = installs._exe_in_dir
+
+    def stamp(dirs):
+        return (("scan", 1 if state["mutated"] else 0),)
+
+    def exe(directory):
+        calls["n"] += 1
+        state["mutated"] = True          # файл появился посреди скана
+        return real_exe(directory)
+
+    monkeypatch.setattr(installs, "_dirs_stamp", stamp)
+    monkeypatch.setattr(installs, "_exe_in_dir", exe)
+    installs._LAYOUT_CACHE.clear()
+
+    installs.detect_layout(root)
+    first = calls["n"]
+    installs.detect_layout(root)
+    assert calls["n"] > first, "кэш принял отпечаток, снятый после скана"

@@ -350,7 +350,7 @@ def test_index_has_restore_button():
     """Восстановление после перезапуска доступно через контекстную CTA."""
     from ui.bundle import INDEX_HTML
     assert 'id="btn-cta"' in INDEX_HTML
-    # подпись задаёт renderState в app.js — следим, что текст не пропал
+    # подпись задаёт renderState в app.js через каталог (D2) — следим,
+    # что ключ не пропал
     app_js = (Path(__file__).resolve().parents[1] / "ui_src" / "app.js")
-    assert "Восстановить после перезапуска" in app_js.read_text(
-        encoding="utf-8")
+    assert "msg.cta.restore" in app_js.read_text(encoding="utf-8")

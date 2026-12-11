@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -29,10 +30,11 @@ import webview
 import version
 from dataclasses import replace
 
-from core import abtest, autoselect, autoswitch, history, installs, log as dlog, oplock, paths
+from core import abtest, autoselect, autostart, autoswitch, history, installs, log as dlog, oplock, paths
 from core import presets as presets_mod
 from core import probes, release, service, strategies as strategies_mod, tgproxy, tray, win32
 from core import youtube_ws
+from core import selfupdate
 from core import diagnose as diagnose_mod
 from core import watchdog as watchdog_mod
 from i18n import lang as i18n_lang, set_lang as i18n_set_lang, tr
@@ -42,6 +44,99 @@ from ui.bundle import INDEX_HTML
 # через service.bat или автозапуск после перезагрузки были замечены в UI
 # без ручного «Обновить», и достаточно редко, чтобы не грузить систему.
 _STATE_POLL_SECONDS = 5.0
+
+# Фильтры вкладки «Журнал»: значения селекта окна. Уровни - фактические
+# метки строк (info/warning/error/exception), новых не выдумываем:
+# «error» включает exception (ошибка с traceback'ом).
+_LOG_FILTERS = ("all", "info", "warning", "error")
+
+# Что не уходит в диагностический экспорт: hwnd/pid окна трея - runtime-
+# мусор, а ключи с этими подстроками - секреты (страховка на будущее).
+_SETTINGS_RUNTIME = ("tray_hwnd", "tray_pid")
+_SETTINGS_SECRET = ("token", "secret", "password", "passwd", "api_key",
+                    "apikey", "link", "auth", "cookie", "credential",
+                    "session")
+
+# Маскировка секретов в строках журнала: туда попадают чужие тексты
+# (ошибки ОС, tg-ссылки) - экспорт не должен разносить их дальше.
+_REDACT_PATTERNS = (
+    # tg://proxy?...&secret=... - прячем ссылку целиком: в ней секрет,
+    # а адрес/порт и так есть в снимке состояния
+    (re.compile(r"(?i)\btg://proxy\?\S+"), "tg://proxy?***"),
+    (re.compile(r"(?i)\b(bearer)\s+\S+"), r"\1 ***"),
+    # key=value / key: value для известных имён; префикс (access_token)
+    # сохраняется, маскируется только значение
+    (re.compile(r"(?i)(token|secret|password|passwd|pwd|api[_-]?key|auth|"
+                r"cookie|credential|session)(\s*[=:]\s*)[^\s&,;\"']+"),
+     r"\1\2***"),
+)
+
+
+def _log_matches(record: list[str], level: str) -> bool:
+    """Подходит ли запись журнала под фильтр вкладки «Журнал».
+
+    Запись - строки одной записи (traceback идёт с первой строкой):
+    уровень наследуется от первой, поэтому тело ошибки не выглядит info.
+    """
+    if level in ("", "all"):
+        return True
+    own = dlog.record_level(record) or "info"  # без метки - как в окне: info
+    if level == "error":
+        return own in ("error", "exception")
+    return own == level
+
+
+def _public_settings(settings: dict) -> dict:
+    """Настройки без секретов и runtime-значений - для экспорта журнала.
+
+    Вложенные значения не обходятся (известное ограничение): под безобидным
+    ключом вроде «presets» может лежать всё что угодно - это данные
+    пользователя, которые он и так переносит связкой пресета.
+    """
+    out = {}
+    for key, value in settings.items():
+        low = str(key).lower()
+        if low in _SETTINGS_RUNTIME:
+            continue
+        if any(hint in low for hint in _SETTINGS_SECRET):
+            continue
+        out[key] = value
+    return out
+
+
+def _redact_line(line: str) -> str:
+    """Секреты в строке журнала -> *** (tg-ссылка, Bearer, token=...).
+
+    Best effort: маскируются известные формы, произвольный текст без
+    метки секрета - нет. Многострочная запись чистится построчно.
+    """
+    for pattern, repl in _REDACT_PATTERNS:
+        line = pattern.sub(repl, line)
+    return line
+
+
+def _reserve_path(path: Path) -> Path:
+    """Свободное имя: атомарная резервация через ``open(..., 'x')``.
+
+    exists()+запись гонятся с параллельным экспортом - 'x' нет. После
+    тысячи коллизий имя добивается наносекундами (они уникальны и без
+    проверки существования).
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    n = 0
+    while True:
+        if n == 0:
+            candidate = path
+        elif n < 1000:
+            candidate = path.with_name(f"{path.stem}-{n}{path.suffix}")
+        else:
+            candidate = path.with_name(
+                f"{path.stem}-{time.time_ns()}{path.suffix}")
+        try:
+            with open(candidate, "x", encoding="utf-8"):
+                return candidate
+        except FileExistsError:
+            n += 1
 
 
 class Emitter:
@@ -93,6 +188,8 @@ class App:
         # иначе выбор пользователя прочитался бы как «дефолт».
         for change in paths.migrate_settings():
             self.log("info", f"настройки обновлены: {change}")
+        for change in autoselect.migrate_cache():
+            self.log("info", f"кэш подбора обновлён: {change}")
         self.last_probes: dict | None = None
         self._select_running = False
         self._auto_running = False
@@ -115,6 +212,14 @@ class App:
         # watchdog падающей службы + последнее ServiceState для него
         self._watchdog = watchdog_mod.Watchdog()
         self._last_st = None
+        # последнее известное состояние running для лога переходов
+        # (None = переходов ещё не было, начальное состояние не логируем)
+        self._last_logged_running: bool | None = None
+        # диалог закрытия: подтверждённый выход не должен спрашивать снова
+        self._close_confirmed = False
+        # момент показа диалога закрытия: повторный крестик через паузу =
+        # окно не отвечает (JS мёртв) - закрываем принудительно
+        self._close_asked_at: float | None = None
 
     # -- background обновление состояния -------------------------------
 
@@ -131,12 +236,47 @@ class App:
             try:
                 data = self._collect_state()
                 self._watchdog_tick()
+                self._log_service_transition(data)
                 if data != last:
                     last = data
                     self.emitter.emit("state", data)
             except Exception:  # noqa: BLE001 - цикл не должен ронять нитку
                 dlog.exception("фоновое обновление состояния")
             time.sleep(_STATE_POLL_SECONDS)
+
+    def _service_context(self) -> str:
+        """Кто вероятно управляет службой в данный момент (для журнала)."""
+        if self._auto_running:
+            return "автоподбор"
+        if self._select_running:
+            return "перебор"
+        op = oplock.current()
+        if op:
+            return f"операция «{op}»"
+        return "вне операции Diaspas"
+
+    def _log_service_transition(self, data: dict) -> None:
+        """Каждый переход службы - в журнал с PID, exit-кодом и контекстом.
+
+        Перебор гасит процесс службы силой (Stop-Winws), и в SCM это
+        выглядит как «неожиданно завершена» - без контекста падение и
+        штатный стоп неразличимы, а при закрытом окне переход не виден
+        вообще. Логируется только из фонового цикла, чтобы ручные
+        обновления состояния не плодили дубли.
+        """
+        running = bool(data.get("running"))
+        prev, self._last_logged_running = self._last_logged_running, running
+        if prev is None or prev == running:
+            return
+        pid = int(data.get("pid") or 0)
+        exit_code = int(data.get("exit_code") or 0)
+        ctx = self._service_context()
+        if running:
+            self.log("info", f"служба: запущена (pid={pid}) - {ctx}")
+        else:
+            proc = f"winws pid={pid}" if pid else "процесса нет"
+            self.log("warning",
+                     f"служба: остановлена (exit={exit_code}, {proc}) - {ctx}")
 
     def _start_state_polling(self) -> None:
         """Запустить background-обновление состояния."""
@@ -148,11 +288,15 @@ class App:
     def _watchdog_tick(self) -> None:
         """Падение службы: автоперезапуск с лимитом вместо молчаливого «стояла».
 
-        Перебор и операции сами управляют службой - во время них не
-        вмешиваемся (oplock/current + _select_running).
+        Перебор, автоподбор и операции сами управляют службой - во время
+        них не вмешиваемся (oplock/current + _select_running +
+        _auto_running): селектор гасит процесс службы силой, и без этого
+        guard'а стоп читался бы как падение, а рестарт гонялся бы с
+        перебором, сжигая лимит попыток.
         """
         st = self._last_st
-        if st is None or self._select_running or oplock.current():
+        if (st is None or self._select_running or self._auto_running
+                or oplock.current()):
             return
         action = self._watchdog.observe(st)
         if not action:
@@ -166,6 +310,9 @@ class App:
                 "text": f"Служба упала - перезапускаю ({n}/{total}). "
                         f"Если повторится: WinDivert/антивирус.",
                 "kind": ""})
+            # сначала снять сирот/занятый WinDivert (иначе старт молча
+            # падает: процесс драйвера ещё держит старый winws), потом старт
+            service.stop(log=self.log)
             res = service.start(log=self.log)
             if not (res or {}).get("ok"):
                 self.log("warning", "watchdog: автоперезапуск не удался: "
@@ -259,20 +406,28 @@ class App:
         """Снимок состояния для фронтенда (по запросу или после операции)."""
         return self._collect_state()
 
-    def _collect_state(self) -> dict:
+    def _collect_state(self, warn: bool = True,
+                       persist: bool = True) -> dict:
         """Собрать состояние службы и распознать активный пресет.
 
         Побочные эффекты (по одному разу за сессию): предупреждение о
         пропавшей службе и о дрейфе пресета - маркер `active_preset` есть,
         но факт ему не отвечает (правки через service.bat, ручная чистка
         или автозапуск после перезагрузки ПК).
+
+        ``warn``/``persist`` = False - чистый снимок для экспорта журнала:
+        без одноразовых предупреждений, без записи ``last_known_preset`` в
+        настройки (гонка с фоновым опросом через общий settings.json.tmp) и
+        без обновления ``_last_st`` для watchdog.
         """
         st = service.state()
-        self._last_st = st          # состояние для watchdog в фоновом цикле
+        if persist:
+            self._last_st = st      # состояние для watchdog в фоновом цикле
         current = None
         # пресеты под активную папку: стратегия дефолта зависит от layout
         presets = presets_mod.load_presets(self.zapret_root)
         infos: list[strategies_mod.StrategyInfo] = []
+        mismatched: list[str] = []
         if self.zapret_root is not None:
             try:
                 current = presets_mod.current_preset(
@@ -287,6 +442,20 @@ class App:
             except Exception:  # noqa: BLE001 - список стратегий не валит статус
                 self.log("exception", "список стратегий")
                 infos = []
+            try:
+                # Подпись «не для этой версии» едет вместе со списком:
+                # state-событие пересобирает селектор, и без этих имён
+                # метка пропадала до следующего refreshStrategies().
+                # Только реальные пункты селектора: синтетическая запись
+                # активной метки (файла нет в папке) - не «чужая версия».
+                available = set(presets_mod.available_strategies(
+                    self.zapret_root))
+                layout = installs.detect_layout(self.zapret_root)
+                mismatched = self._mismatched_strategies(
+                    [i.file for i in infos if i.file in available], layout)
+            except Exception:  # noqa: BLE001 - подпись не валит список
+                self.log("exception", "применимость стратегий")
+                mismatched = []
         settings = paths.read_settings()
 
         # Папка релиза и служба - разные сущности: «скачал релиз» ≠
@@ -295,7 +464,8 @@ class App:
         # интерфейса; во втором случае следующая диагностика должна
         # найти след в журнале, а не гадать.
         dir_ok = self.zapret_root is not None
-        if dir_ok and not st.installed and not self._warned_missing_service:
+        if (warn and dir_ok and not st.installed
+                and not self._warned_missing_service):
             self._warned_missing_service = True
             self.log("warning",
                      "папка релиза на месте, а службы zapret нет - "
@@ -318,7 +488,7 @@ class App:
         # важнее маркера - подсветка уйдёт в инференс/«не распознан», а
         # последний известный пресет сохраним для восстановления одним
         # нажатием (needs_restore ниже).
-        if (not self._warned_drift and st.installed
+        if (warn and not self._warned_drift and st.installed
                 and active_key and active_key != "off" and current is None):
             settings["last_known_preset"] = active_key
             paths.write_settings(settings)
@@ -331,6 +501,7 @@ class App:
         return {
             "installed": st.installed,
             "running": st.running,
+            "exit_code": st.exit_code,
             "start_type": st.start_type,
             "strategy": st.strategy,
             # имя файла и короткая метка - для select'а и подсветки:
@@ -342,6 +513,9 @@ class App:
             "strategy_mode": strategies_mod.mode(),
             "strategies": [{"file": info.file, "label": info.label,
                             "active": info.active} for info in infos],
+            # те же имена, что strategies()["mismatched"]: подпись в
+            # селекторе не должна зависеть от того, чем он отрисован
+            "strategies_mismatched": mismatched,
             "auto_last_at": autoswitch.last_run(),
             "auto_last_strategy": autoswitch.last_strategy(),
             "auto_cooldown_left": autoswitch.cooldown_left(),
@@ -391,6 +565,20 @@ class App:
         except Exception:  # noqa: BLE001 - метка не должна валить статус
             name = ""
         return paths.strategy_label(name or st.strategy)
+
+    def _mismatched_strategies(self, names: list[str],
+                              info: dict | None = None) -> list[str]:
+        """Стратегии из чужого релиза - им в селекторе подпись.
+
+        Одна проверка на оба пути (``strategies()`` и ``state``): bat из
+        1.x в установке 2.0.0 разбирается, но на чужом winws не запустится.
+        """
+        root = self.zapret_root
+        if root is None:
+            return []
+        info = info if info is not None else installs.detect_layout(root)
+        return [n for n in names
+                if not strategies_mod.applies(root, n, info=info)]
 
     def presets(self) -> list[dict]:
         """Пресеты для GUI: strategy - та, что реально будет поставлена.
@@ -470,8 +658,7 @@ class App:
             "items": items,
             # bat из другого релиза (winws.exe против winws2.exe в папке):
             # окно подписывает пункт в селекторе, а не падает при применении
-            "mismatched": [n for n in items
-                           if not strategies_mod.applies(root, n, info=info)],
+            "mismatched": self._mismatched_strategies(items, info),
             "active_preset": marker,
             "target_preset": target,
             # текущая стратегия активного пресета - что селектор подсветит
@@ -894,6 +1081,54 @@ class App:
             self.log("exception", "откат после обновления")
             return False
 
+    # -- самообновление Diaspas (Этап F3) ---------------------------------
+
+    def app_update_check(self) -> dict:
+        """Есть ли сборка Diaspas новее текущей (свой публичный релиз)."""
+        return selfupdate.check()
+
+    def app_update_run(self) -> dict:
+        """Скачать, проверить SHA-256, заменить exe и перезапуститься."""
+        chk = selfupdate.check()
+        if not chk.get("ok"):
+            self.log("error", f"обновление Diaspas: {chk.get('error')}")
+            return chk
+        if not chk.get("update_available"):
+            return {"ok": True, "up_to_date": True,
+                    "current": chk.get("current"),
+                    "label": chk.get("label")}
+        rel = chk.get("release") or {}
+        tag = str(chk.get("latest") or "")
+        self.log("info", f"обновление Diaspas: {version.label()} -> {tag}")
+        try:
+            path = selfupdate.download(rel)
+            selfupdate.verify(path, rel.get("digest"))
+            res = selfupdate.apply(path)
+        except (selfupdate.UpdateError, release.ReleaseError) as exc:
+            self.log("error", f"обновление Diaspas: {exc}")
+            return {"ok": False, "error": str(exc)}
+        if not res.get("ok"):
+            return res
+        self.log("info", "обновление Diaspas: установлено, перезапуск")
+        self.emitter.emit("toast",
+                          {"text": tr("update.restart", latest=tag),
+                           "kind": ""})
+        # окно закроется с паузой (тост успевает показаться); babysitter-cmd
+        # из apply() запустит новую сборку после выхода процесса
+        threading.Timer(1.0, self._close_for_restart).start()
+        return {"ok": True, "tag": tag, "restarting": True}
+
+    def _close_for_restart(self) -> None:
+        try:
+            if self.window is not None:
+                # destroy() повторно шлёт events.closing (pywebview): после
+                # самообновления окно должно закрыться, а не спрятаться в
+                # трей - иначе babysitter не запустит новую сборку
+                self._close_confirmed = True
+                self.window.destroy()
+        except Exception:  # noqa: BLE001 - окно могло закрыться само
+            self.log("exception", "закрытие окна после обновления")
+
     # -- ремонт установки ------------------------------------------------
 
     def check_install(self) -> dict:
@@ -1174,6 +1409,16 @@ class App:
         self.log("info", "перебор: запрошена отмена")
         return {"ok": True}
 
+    def select_active(self) -> dict:
+        """Идёт ли перебор прямо сейчас (для окна, открытого позже)."""
+        return {"ok": True, "active": autoselect.is_active()}
+
+    def select_progress_now(self) -> dict:
+        """Прогресс идущего перебора из файла (события уже никто не шлёт)."""
+        return {"ok": True,
+                "active": autoselect.is_active(),
+                "progress": autoselect.read_progress()}
+
     # -- смена стратегии ---------------------------------------------------
 
     def apply_strategy(self, file: str) -> dict:
@@ -1399,6 +1644,118 @@ class App:
             self.log("error", f"открыть журнал: {exc}")
             return {"ok": False, "error": str(exc)}
 
+    def export_log(self, level: str = "all") -> dict:
+        """Экспорт журнала со снимком состояния в JSON-файл.
+
+        ``level`` - текущий фильтр окна (all/info/warning/error): в файл
+        попадает весь журнал под этим фильтром, а не только хвост,
+        отрисованный в DOM. Фильтр применяется к ЗАПИСЯМ: продолжение
+        traceback'а наследует уровень первой строки, поэтому error не
+        теряет тело ошибки, а info его не показывает. error включает
+        строки exception. Читаются обе части файла: ``diaspas.log.old``
+        (раньше) и ``diaspas.log``.
+
+        Снимок состояния - то, что нужно для разбора без расспросов:
+        версия Diaspas, пресет/стратегия, служба, установка и настройки.
+        Секреты маскируются, а не вычищаются молча: строки журнала
+        чистятся от tg://proxy-ссылок, Bearer и key=value
+        (token/secret/password/...), из состояния вырезана tg://-ссылка
+        (в ней secret прокси), из настроек - runtime-значения и ключи с
+        секретными подстроками; вложенные значения настроек не обходятся
+        (известное ограничение).
+
+        Путь: диалог сохранения окна, если он ответил; при отмене ничего
+        не пишется; при сбое диалога или без окна (тесты, headless) -
+        рядом с журналом в %LOCALAPPDATA%\\Diaspas. Имя уникально
+        резервацией файла, запись - через tmp + os.replace.
+        """
+        level = str(level or "all")
+        if level not in _LOG_FILTERS:
+            level = "all"
+
+        default = (paths.app_dir()
+                   / f"diaspas-report-{time.strftime('%Y%m%d-%H%M%S')}.json")
+        chosen: Path | None = None
+        if self.window is not None:
+            try:
+                import webview as wv
+                picked = self.window.create_file_dialog(
+                    wv.SAVE_DIALOG, directory=str(default.parent),
+                    save_filename=default.name,
+                    file_types=("JSON (*.json)",))
+                if not picked:
+                    return {"ok": False, "cancelled": True,
+                            "error": tr("err.cancelled")}
+                chosen = Path(picked[0] if isinstance(picked, (list, tuple))
+                              else picked)
+            except Exception:  # noqa: BLE001 - диалог не отменяет экспорт
+                self.log("warning", "диалог сохранения журнала недоступен - "
+                                    "пишу рядом с журналом")
+
+        # записи группируются ДО фильтра: продолжение traceback'а
+        # наследует уровень первой строки, а не выглядит info-строкой
+        records = dlog.split_records(dlog.read(include_old=True))
+        kept = [line for record in records if _log_matches(record, level)
+                for line in record]
+        payload = {
+            "app": {
+                "name": "Diaspas",
+                "version": version.__version__,
+                "label": version.label(),
+                "beta": version.is_beta(),
+                "lang": i18n_lang(),
+                "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            },
+            "log": {"file": str(dlog.log_path()), "filter": level,
+                    "count": len(kept),
+                    "lines": [_redact_line(line) for line in kept]},
+            "state": self._export_state(),
+            "settings": _public_settings(paths.read_settings()),
+        }
+        try:
+            text = json.dumps(payload, ensure_ascii=False, indent=2)
+        except (TypeError, ValueError) as exc:
+            return {"ok": False, "error": f"сериализация отчёта: {exc}"}
+
+        reserved = chosen is None
+        try:
+            target = chosen if chosen is not None else _reserve_path(default)
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)}
+        tmp = target.with_name(target.name + ".tmp")
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(text, encoding="utf-8")
+            os.replace(tmp, target)
+        except (OSError, UnicodeEncodeError) as exc:
+            for leftover in (tmp, target if reserved else None):
+                if leftover is None:
+                    continue
+                try:
+                    leftover.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            self.log("error", f"экспорт журнала: {exc}")
+            return {"ok": False, "error": str(exc)}
+        self.log("info", f"экспорт журнала: {target} "
+                         f"({len(kept)} строк, фильтр {level})")
+        return {"ok": True, "path": str(target), "lines": len(kept),
+                "filter": level}
+
+    def _export_state(self) -> dict:
+        """Снимок состояния для экспорта - без побочных эффектов окна.
+
+        ``_collect_state(warn=False, persist=False)`` не пишет
+        ``last_known_preset``, не «съедает» одноразовые предупреждения и не
+        трогает ``_last_st`` watchdog'а. host/port прокси остаются, а
+        tg://-ссылка с secret в файл не попадает.
+        """
+        data = self._collect_state(warn=False, persist=False)
+        tg = dict(data.get("tg") or {})
+        tg.pop("link", None)
+        data["tg"] = tg
+        return data
+
     # -- трей ------------------------------------------------------------
 
     def mode(self) -> str:
@@ -1482,6 +1839,14 @@ class App:
         self.log("info", "выход из трея: закрытие приложения")
         if self.tray:
             self.tray.quit()
+        # destroy() повторно шлёт events.closing (pywebview): без флага
+        # on_closing снова спрятал бы окно в трей, и процесс не завершился бы
+        self._close_confirmed = True
+        if (self._auto_running or self._select_running
+                or autoselect.is_active(timeout=3)):
+            # «Выход» из трея заменяет close_answer("close"): диалога нет,
+            # но перебор и службу бросать нельзя - прерываем и возвращаем
+            self._interrupt_background()
         if self.window is not None:
             try:
                 self.window.destroy()   # пустой список окон -> Application.Exit
@@ -1495,6 +1860,149 @@ class App:
                 self.tray.update()
             except Exception:  # noqa: BLE001
                 self.log("exception", "обновление трея")
+
+    def _tray_alive(self) -> bool:
+        """Иконка трея действительно жива.
+
+        self.tray.hwnd не отражает живость: tray._hwnd не обнуляется после
+        quit(). Спрашиваем у Windows, существует ли ещё окно иконки.
+        """
+        return bool(self.tray and self.tray.hwnd
+                    and win32.user32.IsWindow(self.tray.hwnd))
+
+    def on_closing(self):
+        """Закрытие окна (handler events.closing): None = закрыть, False = отменить.
+
+        Приоритеты: подтверждённый выход -> трей-скрытие -> диалог
+        авто/перебора -> закрытие.
+
+        Трей включён и иконка жива - окно скрывается, а не закрывается
+        (и во время авто/перебора: скрытие ничего не прерывает, «Выход» из
+        трея - отдельный путь). Скрыть не удалось - продолжаем обычное
+        закрытие: иначе крестик не закрывал бы окно.
+
+        Пока авто/перебор живы (включая перебор без окна) - спрашиваем:
+        событие close_confirm -> модалка в окне, выбор приходит через
+        close_answer. Если JS не отвечает (окно «мёртвое» - например,
+        зависшая навигация), повторный крестик через паузу закрывает
+        принудительно: единичный фронтенд-баг не должен делать окно
+        незакрываемым (баг R: зависший reload при живом автоцикле).
+        """
+        if self._close_confirmed:
+            self.stop()
+            return None
+        if tray.enabled() and self._tray_alive():
+            res = self.hide_window()
+            if res.get("ok"):
+                # неотвеченный диалог больше не ждём: после выключения трея
+                # первый же X не должен закрывать принудительно по старой
+                # метке
+                self._close_asked_at = None
+                return False
+            self.log("warning",
+                     "закрытие окна: скрыть в трей не удалось - продолжаю "
+                     f"закрытие: {res.get('error') or 'неизвестно'}")
+        busy = (self._auto_running or self._select_running
+                or autoselect.is_active(timeout=3.0))
+        if not busy:
+            self.stop()
+            return None
+        now = time.monotonic()
+        if (self._close_asked_at is not None
+                and now - self._close_asked_at >= 3):
+            self.log("warning", "закрытие принудительно: окно не отвечает "
+                                "на диалог закрытия")
+            self._close_confirmed = True
+            self.stop()
+            return None
+        if self._close_asked_at is None:
+            self._close_asked_at = now
+            self.emitter.emit("close_confirm", {
+                "auto": self._auto_running,
+                "select": self._select_running,
+                "external": not (self._auto_running or self._select_running)})
+        return False
+
+    def _interrupt_background(self) -> None:
+        """Прервать автоподбор/перебор перед выходом и вернуть службу.
+
+        cancel.flag останавливает селектор между стратегиями; потребитель
+        (_wait_result) в своём finally сам возвращает службу с
+        restore=was_running. Если потребитель не отреагировал за отведённое
+        время - задачу добиваем и службу поднимаем вручную (только если до
+        перебора она работала). Общий путь для close_answer("close") и
+        exit_app: «Выход» из трея при живом переборе заменяет диалог.
+        """
+        was_running = autoselect.last_was_running()
+        self.log("info", "закрытие окна: прерываю автоподбор/перебор")
+        autoselect.cancel()
+        deadline = time.time() + 25
+        while time.time() < deadline and (
+                self._auto_running or self._select_running
+                or autoselect.is_active()):
+            time.sleep(0.5)
+        if self._auto_running or self._select_running \
+                or autoselect.is_active():
+            # не остановился сам: result не придёт, потребитель провисел
+            # бы до таймаута - гасим задачу принудительно
+            self.log("warning", "закрытие: перебор не остановился - "
+                                "останавливаю задачу")
+            autoselect.stop_task()
+            time.sleep(2.0)
+        # восстановление: if finally потребителя уже отработал - служба
+        # на месте и условие не сработает; если was_running неизвестен
+        # (перебора не было) - не вмешиваемся
+        if was_running and not service.state().running:
+            self.log("info", "закрытие: возвращаю службу после "
+                             "прерванного перебора")
+            service.start(log=self.log)
+
+    def close_answer(self, action: str) -> dict:
+        """Выбор в диалоге закрытия окна (см. on_closing): close/tray/cancel.
+
+        «close» - прервать автоподбор/перебор и выйти чисто (см.
+        _interrupt_background): cancel.flag останавливает селектор между
+        стратегиями, у его потребителя (_wait_result) службу возвращает
+        finally с restore=was_running. Если потребитель не отреагировал -
+        задачу добиваем сами и службу поднимаем вручную (только если до
+        перебора она работала).
+        """
+        action = str(action or "")
+        if action == "cancel":
+            self._close_asked_at = None   # диалог закрыт - окно живо
+            self.log("info", "закрытие окна отменено пользователем")
+            return {"ok": True, "action": "cancel"}
+        if action == "tray":
+            self._close_asked_at = None
+            self.log("info", "закрытие окна: в трей, автоцикл доработает")
+            return self.hide_window()
+        if action != "close":
+            return {"ok": False, "error": f"неизвестный выбор {action!r}"}
+
+        self._interrupt_background()
+        self._close_confirmed = True
+        self.stop()
+        if self.window is not None:
+            try:
+                self.window.destroy()
+            except Exception:  # noqa: BLE001
+                self.log("exception", "destroy окна (закрытие)")
+        return {"ok": True, "action": "close"}
+
+    def orphan_cleanup(self) -> dict:
+        """Завершить winws-сироту при остановленной службе (Диагностика)."""
+        st = service.state()
+        if st.running:
+            return {"ok": False, "error": "служба работает - процесс не сирота"}
+        if not st.pid:
+            return {"ok": True, "cleaned": False}
+        self.log("warning",
+                 f"сирота: завершаю процесс обхода pid={st.pid} при "
+                 "остановленной службе")
+        res = service.stop(log=self.log)
+        ok = bool((res or {}).get("ok"))
+        self.emitter.emit("state", self.state())
+        return {"ok": ok, "cleaned": ok}
 
     def tray_spec(self) -> tray.TraySpec:
         """Меню трея по текущему состоянию: строится на каждый правый клик."""
@@ -1710,6 +2218,25 @@ class App:
             self.emitter.emit("state", self.state())
         return res
 
+    # -- автозапуск Diaspas ------------------------------------------------
+
+    def autostart_get(self) -> dict:
+        """Текущее состояние RunKey - для переключателя в настройках."""
+        return {"ok": True, "enabled": autostart.enabled()}
+
+    def autostart_set(self, enable: bool) -> dict:
+        """Включить/выключить автозапуск (HKCU - без UAC, без op)."""
+        if not isinstance(enable, bool):
+            return {"ok": False, "enabled": autostart.enabled(),
+                    "error": "ожидался bool"}
+        res = autostart.set_enabled(enable)
+        if res.get("ok"):
+            self.log("info", "автозапуск Diaspas: "
+                     + ("включён" if enable else "выключен"))
+        else:
+            self.log("error", f"автозапуск Diaspas: {res.get('error')}")
+        return res
+
     def stop(self) -> None:
         """Погасить фоновый опрос состояния (поток-демон завершится сам)."""
         self._running = False
@@ -1849,7 +2376,12 @@ def run() -> int:
     api.cancel_operation = guard(app.cancel_operation)
     api.log_tail = guard(app.log_tail)
     api.open_log = guard(app.open_log)
+    api.export_log = guard(app.export_log)
     api.pick_dir = guard(app.pick_dir)
+    # автозапуск Diaspas: HKCU RunKey - прав администратора не требует,
+    # поэтому без op
+    api.autostart_get = guard(app.autostart_get)
+    api.autostart_set = guard(app.autostart_set)
     # операции, которые трогают службу и установку: только по одной сразу
     api.try_strategy = op("проба стратегии")(guard(app.try_strategy))
     api.apply_preset = op("применение пресета")(guard(app.apply_preset))
@@ -1857,6 +2389,9 @@ def run() -> int:
     api.rollback_version = op("откат версии")(guard(app.rollback_version))
     api.remove_version = op("удаление версии")(guard(app.remove_version))
     api.update_latest = op("обновление zapret")(guard(app.update_latest))
+    # самообновление Diaspas: замена exe и перезапуск - только как операция
+    api.app_update_check = guard(app.app_update_check)
+    api.app_update_run = op("обновление Diaspas")(guard(app.app_update_run))
     api.repair_install = op("восстановление файлов")(guard(app.repair_install))
     api.install_release = op("скачивание релиза")(guard(app.install_release))
     # список версий и скачивание выбранной (кнопки вкладки «Скачивание»)
@@ -1864,6 +2399,11 @@ def run() -> int:
     api.download_release = op("скачивание версии")(guard(app.download_release))
     api.ab_run = op("A/B-тест")(guard(app.ab_run))
     api.select_run = op("перебор стратегий")(guard(app.select_run))
+    api.close_answer = guard(app.close_answer)
+    api.orphan_cleanup = op("зачистка сирот")(guard(app.orphan_cleanup))
+    # перебор без окна (H2): идёт ли задача и его текущий прогресс
+    api.select_active = guard(app.select_active)
+    api.select_progress_now = guard(app.select_progress_now)
     # TgWsProxy: чтение/ссылка/автозапуск - без блокировки, мутации - по одной
     api.tg_state = guard(app.tg_state)
     api.tg_check_update = guard(app.tg_check_update)
@@ -1891,12 +2431,9 @@ def run() -> int:
     app.window = win
     app.emitter.bind(win)
 
-    # Закрытие окна останавливает background-обновление (None - не
-    # отменяем закрытие, просто гасим цикл)
-    def on_closing():
-        app.stop()
-
-    win.events.closing += on_closing
+    # Закрытие окна см. App.on_closing: спрашивает при живом авто/переборе,
+    # повторный крестик через паузу закрывает принудительно.
+    win.events.closing += app.on_closing
 
     # хвост журнала прошлого запуска - сразу в окно, до первого вызова JS
     for line in dlog.tail(60):

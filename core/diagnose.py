@@ -62,6 +62,17 @@ def verdict(report: dict, st, *, journal: list[str] | None = None,
                                   "(понадобятся права администратора)."}
 
     if not getattr(st, "running", False):
+        pid = int(getattr(st, "pid", 0) or 0)
+        if pid:
+            # процесс жив при остановленной службе: сирота после падения
+            # или прерванного перебора - держит WinDivert и мешает старту
+            return {**base, "kind": "orphan",
+                    "title": f"Служба остановлена, но процесс обхода жив "
+                             f"(PID {pid})",
+                    "recommendation": "Сирота после падения/прерванного "
+                                      "перебора: он держит WinDivert и "
+                                      "мешает запуску. Завершите его "
+                                      "кнопкой ниже и запустите службу."}
         if _crashed(st, journal):
             return {**base, "kind": "crash",
                     "title": "Служба падает сразу после старта (код 1067)",

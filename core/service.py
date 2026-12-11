@@ -14,14 +14,13 @@ WinDivert работает только от администратора, а с
 from __future__ import annotations
 
 import ctypes
-import ctypes.wintypes  # нужен _winws_pid: структура PROCESSENTRY32
 import json
 import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import paths
+from . import paths, win32
 from i18n import tr
 
 # Дочерний консольный процесс (sc, schtasks) от GUI-сборки (console=False)
@@ -142,6 +141,19 @@ try {
             }
         }
         "start" {
+            # Сироты: служба остановлена, а winws/winws2 жив - драйвер
+            # занят, новый старт падает (1067 / «не поднимается»). Во
+            # время перебора сюда не попадают: watchdog и операции закрыты
+            # guard'ами, а селектор гасит процесс сам перед каждой стратегией.
+            $svc0 = Get-Service -Name "zapret" -ErrorAction SilentlyContinue
+            if (-not ($svc0 -and $svc0.Status -eq "Running")) {
+                $orphans = Get-Process -Name "winws","winws2" -ErrorAction SilentlyContinue
+                if ($orphans) {
+                    LG ("start: убираю сироту winws pid=" + ($orphans.Id -join ","))
+                    $orphans | Stop-Process -Force
+                    Start-Sleep -Milliseconds 700
+                }
+            }
             & sc.exe start zapret 2>&1 | Out-Null
             Start-Sleep -Seconds 2
             Finish ([PSCustomObject]@{ ok = $true; action = "start"; state = (Get-State) })
@@ -452,41 +464,20 @@ def _state_local() -> ServiceState:
                         exit_code=exit_code)
 
 
+# 1.x зовёт winws.exe, 2.0.0+ (zapret2) - winws2.exe
+_WINWS_EXES = ("winws.exe", "winws2.exe")
+
+
 def _winws_pid() -> int:
-    """PID winws.exe через toolhelp - без прав и без всплывающих окон."""
+    """PID winws.exe через toolhelp - без прав и без всплывающих окон.
 
-    class _Entry(ctypes.Structure):
-        _fields_ = [
-            ("dwSize", ctypes.wintypes.DWORD),
-            ("cntUsage", ctypes.wintypes.DWORD),
-            ("th32ProcessID", ctypes.wintypes.DWORD),
-            ("th32DefaultHeapID", ctypes.c_size_t),
-            ("th32ModuleID", ctypes.wintypes.DWORD),
-            ("cntThreads", ctypes.wintypes.DWORD),
-            ("th32ParentProcessID", ctypes.wintypes.DWORD),
-            ("pcPriClassBase", ctypes.c_long),
-            ("dwFlags", ctypes.wintypes.DWORD),
-            ("szExeFile", ctypes.c_wchar * 260),
-        ]
-
-    k32 = ctypes.windll.kernel32
-    k32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
-    snap = k32.CreateToolhelp32Snapshot(0x00000002, 0)  # TH32CS_SNAPPROCESS
-    if not snap or snap == 0xFFFFFFFFFFFFFFFF:
-        return 0
-    try:
-        entry = _Entry()
-        entry.dwSize = ctypes.sizeof(_Entry)
-        if not k32.Process32FirstW(snap, ctypes.byref(entry)):
-            return 0
-        while True:
-            # 1.x зовёт winws.exe, 2.0.0+ (zapret2) - winws2.exe
-            if entry.szExeFile.lower() in ("winws.exe", "winws2.exe"):
-                return int(entry.th32ProcessID)
-            if not k32.Process32NextW(snap, ctypes.byref(entry)):
-                return 0
-    finally:
-        k32.CloseHandle(snap)
+    Снимок - общий помощник (core.win32.process_snapshot), обход
+    останавливается на первом совпадении: лишние процессы не разбираются.
+    """
+    for pid, exe in win32.process_snapshot():
+        if exe.lower() in _WINWS_EXES:
+            return pid
+    return 0
 
 
 def install_strategy(binpath: str, strategy_label: str,

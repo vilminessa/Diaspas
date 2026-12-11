@@ -72,3 +72,55 @@ def test_watchdog_reason_without_code():
     wd.observe(St(False, 0))
     act = wd.observe(St(False, 0))
     assert act["action"] == "restart" and act["reason"] == "остановлена"
+
+
+def test_watchdog_limit_resets_after_stable_run():
+    """Стабильная работа закрывает эпизод: лимит попыток снова свободен.
+
+    Без сброса два ложных срабатывания съедали бы обе попытки на весь
+    остаток сессии, а реальное падение получало бы только warn.
+    """
+    now = [1000.0]
+    wd = watchdog.Watchdog(now=lambda: now[0], stable=300, cooldown=0)
+    wd.observe(St(True))
+    wd.observe(St(False, 1067))
+    assert wd.observe(St(False, 1067))["action"] == "restart"   # 1-й
+    wd.observe(St(True))
+    wd.observe(St(False, 1067))
+    assert wd.observe(St(False, 1067))["action"] == "restart"   # 2-й
+    assert wd.restarts == watchdog.MAX_RESTARTS
+
+    # лимит исчерпан - только предупреждение
+    wd.observe(St(True))
+    wd.observe(St(False, 1067))
+    assert wd.observe(St(False, 1067))["action"] == "warn"
+
+    # ...но служба снова поднялась и стабильно простояла >= stable:
+    # эпизод закрыт, лимит попыток свободен
+    wd.observe(St(True))            # таймер стабильности идёт с этого момента
+    now[0] += 301
+    wd.observe(St(True))            # непрерывный running 301с
+    assert wd.restarts == 0
+    wd.observe(St(False, 1067))
+    assert wd.observe(St(False, 1067))["action"] == "restart"
+    assert wd.restarts == 1
+
+
+def test_watchdog_stable_timer_counts_continuous_running():
+    """Таймер стабильности меряет только непрерывный running: падение
+    обнуляет его, короткий отрезок не даёт сброса лимита."""
+    now = [1000.0]
+    wd = watchdog.Watchdog(now=lambda: now[0], stable=300, cooldown=0)
+    wd.observe(St(True))                    # since=1000
+    wd.observe(St(False, 1067))
+    assert wd.observe(St(False, 1067))["action"] == "restart"   # restarts=1
+
+    now[0] = 1300                           # служба снова поднялась
+    wd.observe(St(True))                    # since=1300 (после останова)
+    now[0] = 1400                           # 100с работы
+    wd.observe(St(True))
+    assert wd.restarts == 1, "100с < stable - лимит не сброшен"
+
+    now[0] = 1601                           # 301с непрерывно с since=1300
+    wd.observe(St(True))
+    assert wd.restarts == 0, "301с stable - эпизод закрыт"

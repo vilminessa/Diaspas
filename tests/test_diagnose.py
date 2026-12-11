@@ -71,6 +71,15 @@ def test_verdict_stopped():
     assert "пресет" in v["recommendation"]
 
 
+def test_verdict_orphan_process():
+    """Служба остановлена, а winws жив - сирота важнее «просто stopped»."""
+    v = diagnose.verdict(rep(state="none", count=0),
+                         St(running=False, pid=76956, exit_code=0))
+    assert v["kind"] == "orphan"
+    assert "76956" in v["title"]
+    assert "WinDivert" in v["recommendation"]
+
+
 def test_verdict_running_without_process():
     v = diagnose.verdict(rep(), St(running=True, pid=0))
     assert v["kind"] == "no_process"

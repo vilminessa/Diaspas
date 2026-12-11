@@ -73,6 +73,44 @@ def test_no_placeholder_tokens():
     assert "@@" not in INDEX_HTML
 
 
+def test_lang_switch_without_reload():
+    """Смена языка не использует навигацию (этап R).
+
+    reload в pywebview/WebView2 зависает: навигация стартует и страница
+    больше не приходит (диагностика R1 на репро). Статика переводится
+    applyStaticLang с запоминанием оригинала (EN->RU без reload),
+    view-слой перерисовывает rerenderAll.
+    """
+    assert "location.reload" not in INDEX_HTML, \
+        "навигация убивает окно WebView2 - переключать язык через rerenderAll"
+    assert "rerenderAll" in INDEX_HTML
+    assert "el._ruText" in INDEX_HTML, "откат EN->RU требует оригинала"
+
+
+def test_strategy_select_keeps_user_choice():
+    """State-события не перетирают выбор пользователя в селекте (этап V).
+
+    Регрессия: renderStrategy на каждом state-событии выставлял селект на
+    текущую стратегию службы (ALT11), и выбрать другую было невозможно.
+    """
+    assert "_userPicked" in INDEX_HTML
+    assert "_lastSvcStrat" in INDEX_HTML
+
+
+def test_state_event_keeps_strategy_mismatch_label():
+    """State-событие не теряет подпись «не для этой версии» в селекте.
+
+    Регрессия: renderStrategies подписывал чужой bat, а renderStrategy на
+    каждом state-событии пересоздавал #strategy-select из state.strategies
+    без mismatched - метка пропадала до следующего refreshStrategies().
+    Теперь state несёт strategies_mismatched, а пункты обоих путей рисует
+    одна функция.
+    """
+    assert "st.strategies_mismatched" in INDEX_HTML
+    assert INDEX_HTML.count("fillStrategyOptions(") == 3, \
+        "определение + оба пути (API и state) через общий рендер"
+
+
 def test_log_format_line_matches_file():
     """Строка в окне и строка на диске - один и тот же формат.
 

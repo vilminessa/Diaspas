@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 import traceback
@@ -24,6 +25,9 @@ from . import paths
 
 LOG_NAME = "diaspas.log"
 LOG_LIMIT = 512 * 1024  # дальше - ротация в .old
+
+# "YYYY-MM-DD HH:MM:SS [level] text" - формат format_line, тот же в окне
+_LINE_RE = re.compile(r"^\S+ \S+ \[([^\]]+)\] ")
 
 _lock = threading.Lock()
 _initialized = False
@@ -57,6 +61,17 @@ def format_line(level: str, text: str) -> str:
     """Строка журнала с меткой времени - один источник и для файла, и для окна."""
     stamp = time.strftime("%Y-%m-%d %H:%M:%S")
     return f"{stamp} [{level}] {text}"
+
+
+def level_of(line: str) -> str:
+    """Уровень строки журнала (info/warning/error/exception) или '' - чужая.
+
+    Уровни разбираются из фактического формата строки, а не из списка
+    констант: новый уровень запишется сам, а фильтр окна решит, к какой
+    группе его отнести.
+    """
+    m = _LINE_RE.match(line)
+    return m.group(1) if m else ""
 
 
 def write(level: str, text: str) -> None:
@@ -106,13 +121,50 @@ def gui_sink(level: str, text: str) -> None:
     write(level, text)
 
 
+def read(include_old: bool = False) -> list[str]:
+    """Все строки журнала - источник и для окна, и для экспорта.
+
+    ``include_old`` - добавить ротированную часть (``diaspas.log.old``)
+    ВПЕРЁД текущего файла: она содержит более ранние записи, и отчёт
+    сохраняет хронологический порядок. utf-8-sig: файл пишется с BOM, и
+    без него первая строка не разобралась бы как "timestamp [level] text"
+    (BOM прилипает к метке времени).
+    """
+    files = [log_path().with_suffix(".log.old")] if include_old else []
+    files.append(log_path())
+    lines: list[str] = []
+    for path in files:
+        try:
+            if path.is_file():
+                lines.extend(path.read_text(encoding="utf-8-sig",
+                                            errors="replace").splitlines())
+        except OSError:
+            continue
+    return lines
+
+
+def split_records(lines) -> list[list[str]]:
+    """Физические строки -> записи: продолжение принадлежит предыдущей.
+
+    traceback пишется одной записью с ``\\n`` внутри, поэтому в файле это
+    «строка с меткой [level] + продолжения без метки». Без группировки
+    фильтр по уровню терял бы тело трейсбека (при error) или показывал
+    его как info-строки. Уровень записи - :func:`record_level`.
+    """
+    records: list[list[str]] = []
+    for line in lines:
+        if records and not level_of(line):
+            records[-1].append(line)
+        else:
+            records.append([line])
+    return records
+
+
+def record_level(record: list[str]) -> str:
+    """Уровень записи: метка её первой строки ('' - метки нет)."""
+    return level_of(record[0]) if record else ""
+
+
 def tail(n: int = 40) -> list[str]:
     """Последние n строк журнала - для показа в окне при старте."""
-    try:
-        path = log_path()
-        if not path.is_file():
-            return []
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-        return lines[-n:]
-    except OSError:
-        return []
+    return read()[-n:]

@@ -19,7 +19,9 @@ UAC на каждую стратегию был бы невыносим.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -226,13 +228,59 @@ def _cache_key(install: str) -> str:
         return str(install)
 
 
-def _entry(install: str) -> dict | None:
+# Кэш читают и пишут разные нити (UI, перебор, миграция при старте):
+# read-modify-write без замка терял бы параллельную запись.
+_CACHE_LOCK = threading.Lock()
+
+
+def _cache_tmp(path: Path) -> Path:
+    """Временный файл записи кэша: свой на процесс.
+
+    Нити внутри процесса сериализует _CACHE_LOCK, а два запущенных
+    экземпляра Diaspas с общим tmp-именем затирали бы друг друга.
+    """
+    return path.with_name(path.name + f".{os.getpid()}.tmp")
+
+
+def _read_cache() -> dict:
+    """Сырые данные кэша; отсутствие или порча файла - пустой словарь.
+
+    utf-8-sig: BOM от внешнего редактора - не повреждение (то же правило,
+    что у settings.json в paths.read_settings).
+    """
     try:
-        data = json.loads(_best_cache_path().read_text(encoding="utf-8"))
+        data = json.loads(_best_cache_path().read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
-        return None
-    if not isinstance(data, dict):
-        return None
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write_cache(data: dict) -> bool:
+    """Атомарная запись кэша; False - не удалось (вызывающего не рвём)."""
+    path = _best_cache_path()
+    tmp = _cache_tmp(path)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2),
+                       encoding="utf-8")
+        tmp.replace(path)
+        return True
+    except OSError as exc:
+        from . import log as dlog
+        dlog.warning(f"strategy-cache.json не записан: {exc}")
+        return False
+
+
+def _checked(entry: dict) -> int:
+    """Метка времени записи кэша (0 - поля нет или оно битое)."""
+    try:
+        return int(entry.get("checked") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _entry(install: str) -> dict | None:
+    data = _read_cache()
     key = _cache_key(install)
     entry = data.get(key)
     if entry is None:
@@ -273,26 +321,59 @@ def best_age(install: str) -> float | None:
 
 def save_best(install: str, strategy: str) -> None:
     """Запомнить лучшую стратегию для установки (не для всех сразу)."""
-    path = _best_cache_path()
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict):
-            data = {}
-    except (OSError, ValueError):
-        data = {}
     key = _cache_key(install)
-    data[key] = {"strategy": str(strategy), "checked": int(time.time())}
-    if key != str(install):
-        # миграция: прежняя запись по пути больше не нужна
-        data.pop(str(install), None)
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2),
-                       encoding="utf-8")
-        tmp.replace(path)
-    except OSError:
-        pass
+    with _CACHE_LOCK:
+        data = _read_cache()
+        data[key] = {"strategy": str(strategy), "checked": int(time.time())}
+        if key != str(install):
+            # миграция: прежняя запись по пути больше не нужна
+            data.pop(str(install), None)
+        _write_cache(data)
+
+
+def migrate_cache() -> list[str]:
+    """Переписать ключи-пути кэша подбора на id установок.
+
+    Наследие: до появления uid запись лежала под абсолютным путём. Пока
+    папка на месте, чтение ещё находит её (_entry), но перенос или
+    переименование меняет путь - и подбор терялся. Реестр установок знает
+    прежний путь и id, поэтому запись переезжает под id (как настройки в
+    paths.migrate_settings). Возвращает список выполненных миграций
+    («путь → id») для журнала.
+    """
+    from . import installs
+    changes: list[str] = []
+    with _CACHE_LOCK:
+        data = _read_cache()
+        for key, entry in list(data.items()):
+            if not isinstance(entry, dict):
+                continue
+            try:
+                uid = installs.uid_of(key)
+            except Exception:  # noqa: BLE001 - миграция не должна рвать запуск
+                continue
+            # key мог быть путём в другом написании (C:/x, хвостовой слэш):
+            # это не миграция, а нормализация - не трогаем и не логируем
+            if not uid or uid == str(Path(key)):
+                continue
+            merged = data.get(uid)
+            if not isinstance(merged, dict):
+                merged = {}
+                data[uid] = merged
+            # Недостающие поля - из старой записи по пути.
+            for field, value in entry.items():
+                merged.setdefault(field, value)
+            # Конфликт strategy/checked решает свежесть, а не порядок
+            # ключей: запись по пути могла быть обновлена позже uid-записи
+            # (копия папки, ручная правка JSON).
+            if _checked(entry) > _checked(merged):
+                merged.update({k: entry[k] for k in ("strategy", "checked")
+                               if k in entry})
+            del data[key]
+            changes.append(f"ключ-путь кэша подбора {key} → {uid}")
+        if changes and not _write_cache(data):
+            return []
+    return changes
 
 
 def _write_selector() -> Path:
@@ -336,6 +417,17 @@ def _register() -> bool:
     return False
 
 
+# was_running последнего перебора: close_answer (закрытие окна) должен
+# знать, возвращать ли службу, если потребитель не дошёл до своего
+# finally (процесс окна умер или задачу добили).
+_last_was_running: bool | None = None
+
+
+def last_was_running() -> bool | None:
+    """Была ли служба запущена до последнего перебора (None - перебора не было)."""
+    return _last_was_running
+
+
 def run(root, strategies: list[str] | None = None, log=None,
         on_progress=None, wait: float = 600.0,
         stop_on_full: bool = False) -> dict | None:
@@ -349,6 +441,8 @@ def run(root, strategies: list[str] | None = None, log=None,
     import ctypes
     import os
     import subprocess
+
+    global _last_was_running
 
     root = Path(root)
     from . import installs
@@ -437,6 +531,7 @@ def run(root, strategies: list[str] | None = None, log=None,
     # Перебор гасит winws в конце (finally помощника) - служба уходит в
     # STOPPED. Запоминаем состояние, чтобы не оставить ПК без обхода.
     was_running = service.state().running
+    _last_was_running = was_running
 
     data = _wait_result(work, token, wait, log=log,
                         on_progress=on_progress, restore=was_running)
@@ -464,6 +559,72 @@ def cancel() -> None:
         flag.write_text("1", encoding="ascii")
     except OSError:
         pass
+
+
+def stop_task() -> bool:
+    """Остановить задачу перебора жёстко (прерывание закрытием окна).
+
+    cancel.flag работает между стратегиями (~5 с), но если потребителя
+    нет или он висит, закрытие окна не может ждать - задачу гасим.
+    """
+    schtasks = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
+                            "System32", "schtasks.exe")
+    try:
+        out = subprocess.run([schtasks, "/End", "/TN", "DiaspasSelector"],
+                             capture_output=True, timeout=25,
+                             creationflags=_NO_WINDOW)
+        return out.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def is_active(timeout: float = 8.0) -> bool:
+    """Идёт ли перебор прямо сейчас, даже если окна-потребителя нет.
+
+    Два признака: задача DiaspasSelector в состоянии Running (имя
+    состояния в Get-ScheduledTask всегда английское - байтовая сверка
+    безопасна на любой локали) или свежий runner.log (fallback на
+    ShellExecuteW-запуск, где задачи нет вовсе).
+    """
+    ps = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
+                      r"System32\WindowsPowerShell\v1.0\powershell.exe")
+    try:
+        out = subprocess.run(
+            [ps, "-NoProfile", "-Command",
+             "(Get-ScheduledTask -TaskName DiaspasSelector "
+             "-ErrorAction SilentlyContinue).State"],
+            capture_output=True, timeout=timeout,
+            creationflags=_NO_WINDOW)
+        if b"Running" in (out.stdout or b""):
+            return True
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        mtime = (_work_dir() / "runner.log").stat().st_mtime
+        return (time.time() - mtime) < 10
+    except OSError:
+        return False
+
+
+def read_progress() -> dict | None:
+    """Свежий progress-*.json последнего перебора.
+
+    Нужен окну, открывшемуся ПОСЛЕ старта перебора: потребителя (который
+    держал result и слал события select_progress) уже нет, но карточка
+    «Перебор стратегий» должна показывать ход и давать «Отменить».
+    """
+    work = _work_dir()
+    try:
+        files = [p for p in work.glob("progress-*.json")
+                 if p.is_file()]
+        files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        return None
+    for path in files:
+        data = _read(path)
+        if data is not None:
+            return data
+    return None
 
 
 def _wait_result(work: Path, token: str, wait: float, log=None,

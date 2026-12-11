@@ -27,6 +27,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 def main() -> int:
     argv = sys.argv[1:]
 
+    # самообновление: прошлый exe лежит рядом как *.old - убираем до
+    # запуска окна (best effort; из исходников чистить нечего)
+    try:
+        from core import selfupdate
+        selfupdate.cleanup()
+    except Exception:  # noqa: BLE001
+        pass
+
     # 1. webview - основной путь: ui.webapp сам импортирует pywebview и
     #    ui.bundle, поэтому ImportError здесь = нет зависимости или бандла
     if "--tk" not in argv:

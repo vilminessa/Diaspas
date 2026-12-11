@@ -31,17 +31,16 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import paths, release
+from . import autostart, paths, release, win32
 
-# Без CREATE_NO_WINDOW дочерний консольный процесс (tasklist,
-# powershell, taskkill) от GUI-сборки создавал бы мигающее окно:
-# фоновый опрос state() дёргает tasklist каждые 5 секунд.
+# Без CREATE_NO_WINDOW дочерний консольный процесс (powershell, taskkill)
+# от GUI-сборки создавал бы мигающее окно.
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 
 REPO = "Flowseal/tg-ws-proxy"
 ASSET = "TgWsProxy_windows.exe"
 EXE_NAME = "TgWsProxy_windows.exe"
-IMAGE_NAME = "TgWsProxy_windows.exe"     # имя процесса для tasklist/taskkill
+IMAGE_NAME = "TgWsProxy_windows.exe"     # имя процесса для снимка/taskkill
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 1443
 RUN_KEY_NAME = "DiaspasTgWsProxy"
@@ -297,23 +296,13 @@ def install(progress=None) -> dict:
 # -- процесс/порт ------------------------------------------------------------
 
 def _image_pids() -> list[int]:
-    """PID всех процессов с именем TgWsProxy_windows.exe (tasklist, stdlib)."""
-    try:
-        out = subprocess.run(
-            ["tasklist", "/FI", f"IMAGENAME eq {IMAGE_NAME}", "/FO", "CSV", "/NH"],
-            capture_output=True, text=True, timeout=15,
-            creationflags=_NO_WINDOW)
-    except (OSError, subprocess.SubprocessError):
-        return []
-    pids: list[int] = []
-    for line in (out.stdout or "").splitlines():
-        parts = line.split('","')
-        if len(parts) >= 2 and parts[0].startswith('"'):
-            try:
-                pids.append(int(parts[1].strip('"')))
-            except ValueError:
-                continue
-    return pids
+    """PID всех процессов TgWsProxy_windows.exe (снимок Toolhelp, stdlib).
+
+    Семантика прежнего tasklist-фильтра IMAGENAME eq: точное имя без учёта
+    регистра; все копии (своя и чужая) - их гасит stop() и по ним же
+    running в state(). Один системный вызов вместо ~850-мс tasklist.
+    """
+    return [pid for pid, _exe in win32.process_snapshot(IMAGE_NAME)]
 
 
 def _paths_of_pids(pids: list[int]) -> list[str]:
@@ -503,39 +492,20 @@ def foreign_copies() -> list[str]:
 # -- автозапуск / конфиг / zapret-список -------------------------------------
 
 def autostart_enabled() -> bool:
-    import winreg
-    try:
-        with winreg.OpenKey(
-                winreg.HKEY_CURRENT_USER,
-                r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
-            winreg.QueryValueEx(key, RUN_KEY_NAME)
-        return True
-    except OSError:
-        return False
+    """Есть ли наша запись в HKCU\\Run (механика общая с core.autostart)."""
+    return autostart.read_value(RUN_KEY_NAME) is not None
 
 
 def set_autostart(enable: bool) -> dict:
     """Собственный Run-ключ Diaspas: стартует установленный exe при входе."""
-    import winreg
     exe = exe_path()
     if enable and not exe.is_file():
         return {"ok": False, "error": "прокси не установлено"}
-    try:
-        with winreg.OpenKey(
-                winreg.HKEY_CURRENT_USER,
-                r"Software\Microsoft\Windows\CurrentVersion\Run",
-                0, winreg.KEY_SET_VALUE) as key:
-            if enable:
-                winreg.SetValueEx(key, RUN_KEY_NAME, 0, winreg.REG_SZ,
-                                  f'"{exe}"')
-            else:
-                try:
-                    winreg.DeleteValue(key, RUN_KEY_NAME)
-                except FileNotFoundError:
-                    pass
-        return {"ok": True, "autostart": bool(enable)}
-    except OSError as exc:
-        return {"ok": False, "error": str(exc)}
+    ok = (autostart.write_value(RUN_KEY_NAME, f'"{exe}"') if enable
+          else autostart.clear_value(RUN_KEY_NAME))
+    if not ok:
+        return {"ok": False, "error": "не удалось изменить ключ реестра Run"}
+    return {"ok": True, "autostart": bool(enable)}
 
 
 def fix_dc_ip() -> dict:

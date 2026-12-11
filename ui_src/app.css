@@ -25,10 +25,32 @@
 
   --radius: 10px;
   --radius-s: 6px;
-  --gap: 16px;
+  --gap: 12px;
 
   --font: system-ui, "Segoe UI", -apple-system, sans-serif;
   --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  /* неоморфизм: объём из пары «свет сверху-слева / тень снизу-справа».
+     Градиенты только темнее базового цвета - контраст текста не падает. */
+  --shade-light: rgba(255, 255, 255, 0.045);
+  --shade-dark: rgba(0, 0, 0, 0.55);
+
+  --shadow-raised: -3px -3px 8px var(--shade-light), 3px 3px 8px var(--shade-dark);
+  --shadow-raised-sm: -2px -2px 5px var(--shade-light), 2px 2px 5px var(--shade-dark);
+  --shadow-pressed: inset 2px 2px 5px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(0, 0, 0, 0.18);
+  --shadow-well: inset 3px 3px 8px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+  --shadow-float: 0 14px 34px rgba(0, 0, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.4);
+
+  --glow-accent: 0 0 0 1px rgba(77, 163, 255, 0.35), 0 0 16px rgba(77, 163, 255, 0.18);
+  --glow-ok: 0 0 8px rgba(63, 191, 107, 0.45);
+  --glow-warn: 0 0 8px rgba(255, 180, 84, 0.45);
+  --glow-err: 0 0 8px rgba(224, 85, 79, 0.45);
+
+  --grad-surface: linear-gradient(145deg, var(--surface), #161b22);
+  --grad-widget: linear-gradient(145deg, var(--widget), #1e2530);
+  --grad-well: linear-gradient(145deg, #1f2731, var(--widget));
+  --grad-tab: linear-gradient(145deg, #161b22, var(--surface));
+  --grad-accent: linear-gradient(145deg, #63b0ff, var(--accent));
 }
 
 * { box-sizing: border-box; }
@@ -43,13 +65,17 @@ html, body {
   overflow: hidden;
   user-select: none;
 }
+/* колонка шапка -> вкладки -> контент -> статус-бар: без магических
+   calc(100% - Npx) - высота контента считается сама, правки отступов
+   шапки её больше не ломают */
+body { display: flex; flex-direction: column; }
 
 /* ── шапка ─────────────────────────────────────────────────── */
 .topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 20px;
+  padding: 8px 16px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
@@ -57,7 +83,7 @@ html, body {
 .brand-mark { color: var(--accent); font-size: 16px; }
 .brand-name { font-size: 16px; font-weight: 600; letter-spacing: .02em; }
 .brand-sub { font-size: 12px; color: var(--faint); font-style: italic; }
-.topbar-right { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.topbar-right { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .path {
   font: 12px var(--mono);
   color: var(--muted);
@@ -66,15 +92,30 @@ html, body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* подпись сборки в шапке: тот же тег, что в статус-баре, компактным бейджем */
+.ver-badge {
+  font: 11px var(--mono);
+  color: var(--faint);
+  padding: 1px 8px;
+  background: var(--grad-surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  white-space: nowrap;
+  box-shadow: var(--shadow-raised-sm);
+}
+.ver-badge:empty { display: none; }
+.ver-badge.beta { color: var(--warn); border-color: rgba(255, 180, 84, .35); }
 
 .status-pill {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   padding: 4px 12px;
+  background: var(--grad-surface);
   border: 1px solid var(--border);
   border-radius: 999px;
   font-size: 13px;
+  box-shadow: var(--shadow-raised-sm);
 }
 .status-pill .dot { width: 8px; height: 8px; border-radius: 50%; }
 .status-ok .dot { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
@@ -90,7 +131,7 @@ html, body {
 .tabs {
   display: flex;
   gap: 4px;
-  padding: 0 20px;
+  padding: 0 16px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
@@ -99,24 +140,29 @@ html, body {
   background: none;
   border: none;
   border-bottom: 2px solid transparent;
+  border-radius: var(--radius-s) var(--radius-s) 0 0;
   color: var(--muted);
   font: 14px var(--font);
-  padding: 10px 16px;
+  padding: 8px 14px;
   cursor: pointer;
-  transition: color .12s, border-color .12s;
+  transition: color .12s, border-color .12s, background .12s, box-shadow .12s;
 }
-.tab:hover { color: var(--text); }
+.tab:hover { color: var(--text); border-bottom-color: var(--border-strong); }
+/* активная вкладка вдавлена в панель: тень внутрь + акцентная полка */
 .tab.active {
   color: var(--text);
   border-bottom-color: var(--accent);
   font-weight: 600;
+  background: var(--grad-tab);
+  box-shadow: var(--shadow-pressed);
 }
 
 /* ── контент ───────────────────────────────────────────────── */
 .content {
-  height: calc(100% - 46px - 41px - 30px);
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: var(--gap) 20px;
+  padding: var(--gap) var(--gap);
 }
 .panel { display: none; }
 /* панель = колонка карточек с единым ритмом отступов;
@@ -141,13 +187,14 @@ html, body {
 
 /* ── карточки ──────────────────────────────────────────────── */
 .card {
-  background: var(--surface);
+  background: var(--grad-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 16px;
+  padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
+  box-shadow: var(--shadow-raised);
 }
 /* в flex-панели карточка журнала занимает всё оставшееся место */
 .card.grow { flex: 1; min-height: 240px; }
@@ -161,7 +208,7 @@ html, body {
 .row-between { display: flex; align-items: center; justify-content: space-between; }
 
 /* ── герой-статус ──────────────────────────────────────────── */
-.hero { display: flex; align-items: center; gap: 14px; }
+.hero { display: flex; align-items: center; gap: 10px; }
 .big-dot {
   width: 14px; height: 14px; border-radius: 50%;
   flex: none;
@@ -176,7 +223,7 @@ html, body {
 .kv {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 6px 16px;
+  gap: 5px 12px;
   margin: 0;
 }
 .kv dt { color: var(--muted); font-size: 13px; }
@@ -185,11 +232,12 @@ html, body {
    всё состояние читается одним взглядом, без вертикального скролла */
 .kv-3 {
   grid-template-columns: repeat(3, auto 1fr);
-  gap: 8px 24px;
-  padding: 12px 14px;
-  background: var(--widget);
+  gap: 6px 16px;
+  padding: 8px 10px;
+  background: var(--grad-well);
   border: 1px solid var(--border);
   border-radius: var(--radius-s);
+  box-shadow: var(--shadow-pressed);
 }
 .kv-3 dt { font-size: 12.5px; }
 .kv-3 dd { font-size: 13px; }
@@ -198,51 +246,79 @@ html, body {
 .state-next {
   border: 1px solid var(--border);
   border-left: 3px solid var(--accent);
-  background: var(--widget);
+  background: var(--grad-widget);
   border-radius: var(--radius-s);
-  padding: 9px 13px;
+  padding: 8px 12px;
   font-size: 13.5px;
   color: var(--text);
+  box-shadow: var(--shadow-raised-sm);
 }
 
 /* ── кнопки ────────────────────────────────────────────────── */
 .btn {
   appearance: none;
-  background: var(--widget);
+  background: var(--grad-widget);
   border: 1px solid var(--border-strong);
   color: var(--text);
   font: 13.5px var(--font);
-  padding: 7px 14px;
+  padding: 6px 12px;
   border-radius: var(--radius-s);
   cursor: pointer;
-  transition: background .12s, border-color .12s, opacity .12s;
+  box-shadow: var(--shadow-raised-sm);
+  transition: background .12s, border-color .12s, box-shadow .12s, opacity .12s, transform .08s;
 }
-.btn:hover:not(:disabled) { background: var(--widget-hover); border-color: var(--accent); }
-.btn:active:not(:disabled) { transform: translateY(1px); }
-.btn:disabled { opacity: .45; cursor: default; }
+.btn:hover:not(:disabled) {
+  background: linear-gradient(145deg, var(--widget-hover), #262e39);
+  border-color: var(--accent);
+  box-shadow: var(--shadow-raised-sm), var(--glow-accent);
+}
+.btn:active:not(:disabled) {
+  background: var(--grad-well);
+  box-shadow: var(--shadow-pressed);
+  transform: translateY(1px);
+}
+.btn:disabled { opacity: .45; cursor: default; box-shadow: none; }
 .btn.primary {
-  background: var(--accent);
+  background: var(--grad-accent);
   border-color: var(--accent);
   color: #071018;
   font-weight: 600;
 }
-.btn.primary:hover:not(:disabled) { filter: brightness(1.1); background: var(--accent); }
+.btn.primary:not(:disabled) { box-shadow: var(--shadow-raised-sm), 0 0 14px rgba(77, 163, 255, .22); }
+.btn.primary:hover:not(:disabled) {
+  background: linear-gradient(145deg, #74b9ff, #5aabff);
+  border-color: #74b9ff;
+  box-shadow: var(--shadow-raised-sm), 0 0 18px rgba(77, 163, 255, .35);
+}
+.btn.primary:active:not(:disabled) { background: var(--grad-accent); box-shadow: var(--shadow-pressed); }
 .btn.danger { color: var(--err); border-color: rgba(224, 85, 79, .5); }
-.btn.danger:hover:not(:disabled) { background: rgba(224, 85, 79, .12); border-color: var(--err); }
+.btn.danger:hover:not(:disabled) {
+  background: linear-gradient(145deg, rgba(224, 85, 79, .12), rgba(224, 85, 79, .12)), var(--grad-widget);
+  border-color: var(--err);
+  box-shadow: var(--shadow-raised-sm), var(--glow-err);
+}
+.btn.danger:active:not(:disabled) { background: var(--grad-well); box-shadow: var(--shadow-pressed); }
 .btn-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .btn-row.right { justify-content: flex-end; }
 
 .field { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.field:focus-within { color: var(--text); }
 .field.tiny { font-size: 12px; }
 select {
-  background: var(--widget);
+  background-color: var(--widget);
+  background-image: var(--grad-well);
   color: var(--text);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-s);
-  padding: 6px 8px;
+  padding: 5px 8px;
   font: 13px var(--font);
+  box-shadow: var(--shadow-pressed);
 }
-select:focus { outline: none; border-color: var(--accent); }
+select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--shadow-pressed), 0 0 0 1px rgba(77, 163, 255, .25);
+}
 
 /* ── переключатель стратегии ───────────────────────────────── */
 .strategy-row {
@@ -264,16 +340,22 @@ select:focus { outline: none; border-color: var(--accent); }
 .check.off { opacity: .45; cursor: default; }
 
 input[type="text"] {
-  background: var(--widget);
+  background-color: var(--widget);
+  background-image: var(--grad-well);
   color: var(--text);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-s);
-  padding: 6px 8px;
+  padding: 5px 8px;
   font: 13px var(--mono);
   /* текст поля выделяется: в окне user-select выключен целиком */
   user-select: text;
+  box-shadow: var(--shadow-pressed);
 }
-input[type="text"]:focus { outline: none; border-color: var(--accent); }
+input[type="text"]:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--shadow-pressed), 0 0 0 1px rgba(77, 163, 255, .25);
+}
 
 /* ── чипы проб ─────────────────────────────────────────────── */
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -281,16 +363,17 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 5px 12px;
-  background: var(--widget);
+  padding: 4px 10px;
+  background: var(--grad-widget);
   border: 1px solid var(--border);
   border-radius: 999px;
   font-size: 13px;
+  box-shadow: var(--shadow-raised-sm);
 }
 .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
-.chip.ok .dot { background: var(--ok); }
-.chip.warn .dot { background: var(--warn); }
-.chip.err .dot { background: var(--err); }
+.chip.ok .dot { background: var(--ok); box-shadow: var(--glow-ok); }
+.chip.warn .dot { background: var(--warn); box-shadow: var(--glow-warn); }
+.chip.err .dot { background: var(--err); box-shadow: var(--glow-err); }
 .chip .count { font: 12px var(--mono); color: var(--muted); }
 
 /* ── пресеты ───────────────────────────────────────────────── */
@@ -301,7 +384,7 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
 }
 .preset-card {
   text-align: left;
-  background: var(--widget);
+  background: var(--grad-widget);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 12px 14px;
@@ -311,13 +394,25 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
   display: flex;
   flex-direction: column;
   gap: 4px;
-  transition: border-color .12s, background .12s;
+  box-shadow: var(--shadow-raised-sm);
+  transition: border-color .12s, background .12s, box-shadow .12s, transform .08s;
 }
-.preset-card:hover { border-color: var(--accent); background: var(--widget-hover); }
-.preset-card.active { border-color: var(--accent); background: var(--accent-soft); }
+.preset-card:hover {
+  border-color: var(--accent);
+  background: linear-gradient(145deg, var(--widget-hover), #262e39);
+  box-shadow: var(--shadow-raised-sm), var(--glow-accent);
+}
+.preset-card.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: var(--shadow-pressed), inset 0 0 0 1px rgba(77, 163, 255, .25);
+}
+.preset-card:active { transform: translateY(1px); box-shadow: var(--shadow-pressed); }
 .preset-card .name { font-weight: 600; font-size: 14px; display: flex; justify-content: space-between; }
 .preset-card .name .mark { color: var(--accent); }
-.preset-card .desc { font-size: 12px; color: var(--muted); line-height: 1.35; }
+.preset-card .desc { font-size: 12px; color: var(--muted); line-height: 1.35;
+                     display: -webkit-box; -webkit-line-clamp: 2;
+                     -webkit-box-orient: vertical; overflow: hidden; }
 /* стратегия пресета: без неё «ALT11 на всё» выглядело неизменяемым */
 .preset-card .strat { font: 11px var(--mono); color: var(--faint); }
 .preset-card .strat.custom { color: var(--accent); }
@@ -330,7 +425,14 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
 .preset-act:hover { color: var(--accent); }
 
 /* ── таблицы ───────────────────────────────────────────────── */
-.table-wrap { overflow-y: auto; max-height: 260px; border: 1px solid var(--border); border-radius: var(--radius-s); }
+.table-wrap {
+  overflow-y: auto;
+  max-height: 260px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-s);
+  box-shadow: var(--shadow-well);
+}
 .table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .table th {
   text-align: left;
@@ -338,10 +440,10 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
   background: var(--widget);
   color: var(--muted);
   font-weight: 600;
-  padding: 7px 12px;
+  padding: 6px 10px;
   border-bottom: 1px solid var(--border);
 }
-.table td { padding: 6px 12px; border-bottom: 1px solid var(--border); }
+.table td { padding: 5px 10px; border-bottom: 1px solid var(--border); }
 .table tbody tr:last-child td { border-bottom: none; }
 .table tbody tr:nth-child(even) { background: rgba(255, 255, 255, .02); }
 .table .ok { color: var(--ok); }
@@ -356,10 +458,12 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
   background: var(--widget);
   border-radius: 999px;
   overflow: hidden;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, .55);
 }
 .progress-fill {
   height: 100%;
-  background: var(--accent);
+  background: var(--grad-accent);
+  box-shadow: 0 0 8px rgba(77, 163, 255, .45);
   transition: width .3s;
 }
 
@@ -367,11 +471,12 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
 .verdict {
   border: 1px solid var(--border);
   border-left: 3px solid var(--accent);
-  background: var(--widget);
+  background: var(--grad-widget);
   border-radius: var(--radius-s);
-  padding: 10px 14px;
+  padding: 8px 10px;
   white-space: pre-wrap;
   font-size: 13.5px;
+  box-shadow: var(--shadow-raised-sm);
 }
 .verdict.good { border-left-color: var(--ok); }
 .verdict.bad { border-left-color: var(--err); }
@@ -382,7 +487,7 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
   background: #0e1216;
   border: 1px solid var(--border);
   border-radius: var(--radius-s);
-  padding: 10px 12px;
+  padding: 8px 10px;
   font: 12.5px/1.55 var(--mono);
   overflow-y: auto;
   flex: 1;
@@ -390,12 +495,14 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
   user-select: text;
   white-space: pre-wrap;
   word-break: break-word;
+  box-shadow: var(--shadow-well);
 }
 .log-line { display: block; }
 .log-line .ts { color: var(--faint); }
 .log-line .lvl-info { color: var(--muted); }
 .log-line .lvl-warning { color: var(--warn); }
 .log-line .lvl-error { color: var(--err); }
+.log-line .lvl-exception { color: var(--err); }
 .log-line .lvl-old { color: var(--faint); }
 
 /* ── статус-бар ────────────────────────────────────────────── */
@@ -403,16 +510,47 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 30px;
-  padding: 0 20px;
+  height: 28px;
+  padding: 0 16px;
   background: var(--surface);
   border-top: 1px solid var(--border);
   font-size: 12.5px;
 }
 .statusbar .right { margin-left: auto; max-width: 55vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* основной текст статуса: длинный итог диагностики обрезается, а не
+   расползается по строке; пока идёт операция - цветом акцента */
+#statusbar-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#statusbar-text.busy { color: var(--accent); }
 /* подпись сборки: тег релиза/беты или «unreleased» для локальной сборки */
 .statusbar .ver { color: var(--faint); white-space: nowrap; }
 .statusbar .ver.beta { color: var(--warn); }
+
+/* фоновый процесс, невидимый иначе: перебор без окна / TgWsProxy */
+.bg-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  border: 1px solid rgba(77, 163, 255, .35);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  white-space: nowrap;
+  max-width: 40vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: var(--shadow-raised-sm);
+}
+.bg-chip .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+@keyframes pulse { 50% { opacity: .3; } }
 
 .spin {
   width: 12px; height: 12px;
@@ -430,14 +568,16 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
   background: rgba(0, 0, 0, .55);
   display: flex; align-items: center; justify-content: center;
   z-index: 50;
+  backdrop-filter: blur(2px);
 }
 .modal-box {
   width: min(460px, 90vw);
-  background: var(--surface);
+  background: var(--grad-surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
-  padding: 18px;
-  display: flex; flex-direction: column; gap: 12px;
+  padding: 14px;
+  display: flex; flex-direction: column; gap: 10px;
+  box-shadow: var(--shadow-float), var(--shadow-raised);
 }
 .modal-title { font-size: 15px; font-weight: 600; }
 .modal-body { font-size: 13.5px; color: var(--text); white-space: pre-wrap; }
@@ -446,7 +586,7 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
 .toast {
   position: fixed;
   right: 20px; bottom: 44px;
-  background: var(--widget);
+  background: var(--grad-widget);
   border: 1px solid var(--border-strong);
   border-left: 3px solid var(--accent);
   padding: 10px 16px;
@@ -454,10 +594,22 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
   font-size: 13.5px;
   z-index: 60;
   max-width: 420px;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, .4);
+  box-shadow: var(--shadow-float), var(--shadow-raised-sm);
 }
 .toast.err { border-left-color: var(--err); }
 .toast.ok { border-left-color: var(--ok); }
+
+/* ── доступность: видимый фокус с клавиатуры (E2) ─────────── */
+.btn:focus-visible,
+.tab:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+.preset-card:focus-visible,
+.preset-act:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 
 /* ── утилиты ───────────────────────────────────────────────── */
 .muted { color: var(--muted); }

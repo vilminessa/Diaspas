@@ -14,6 +14,7 @@ _raw = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("DIASPAS_EXE")
 EXE = str(Path(_raw)) if _raw else str(ROOT / "dist" / "Diaspas.exe")
 
 FIND_WINDOW = r'''
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type @"
 using System;
 using System.Text;
@@ -39,6 +40,23 @@ $cb = [W+EnumProc]{ param($h, $p)
 if ($found) { $found } else { "окон с Diaspas нет" }
 '''
 
+
+def _window_report() -> str:
+    """Отчёт PowerShell об окнах Diaspas; пустой вывод не роняет печать.
+
+    encoding/errors вместо text=True: PowerShell на русской Windows пишет
+    OEM-кодовку консоли (cp866), а PYTHONUTF8=1 из debug.bat заставил бы
+    text-режим декодировать её как UTF-8 - UnicodeDecodeError в потоке
+    читателя оставляет stdout=None. Скрипт переключает вывод на UTF-8,
+    а errors="replace" страхует остальные источники.
+    """
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", FIND_WINDOW],
+                         capture_output=True, encoding="utf-8",
+                         errors="replace", timeout=30)
+    return ((out.stdout or "").strip() or (out.stderr or "").strip()
+            or "нет вывода")
+
+
 if __name__ == "__main__":
     proc = subprocess.Popen([EXE])
     print(f"запущен PID {proc.pid}")
@@ -47,9 +65,7 @@ if __name__ == "__main__":
         print(f"УПАЛ, код {proc.returncode}")
         sys.exit(1)
     print("процесс жив")
-    out = subprocess.run(["powershell", "-NoProfile", "-Command", FIND_WINDOW],
-                         capture_output=True, text=True, timeout=30)
-    print(out.stdout.strip() or out.stderr.strip())
+    print(_window_report())
     # PyInstaller onefile = два процесса (bootstrap + приложение): убиваем
     # дерево, иначе дочерний сиротеет с висящим окном
     subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
